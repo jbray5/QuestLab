@@ -40,7 +40,16 @@ export interface QuestStep {
   text_for: Record<string, string>;
   /** check, Plan 143 — characters who pass without rolling. Can change after sending. */
   no_roll: string[];
+  /** Plan 144 — one paragraph of `text`, shown big with a single shake the first time it's seen. */
+  shout: string | null;
+  /** check, Plan 144 — the roll lands on the table's 3D die. */
+  dice_3d: boolean;
+  /** Plan 144 — the picture and what the step pays come after the words, as a card. */
+  reward_card: boolean;
 }
+
+/** Plan 144 — a look behind every step of a quest. */
+export type Ambience = "campfire";
 
 export interface SideQuestInput {
   title: string;
@@ -48,6 +57,8 @@ export interface SideQuestInput {
   teaser: string;
   steps: QuestStep[];
   start_step: string | null;
+  /** Plan 144 — null for the plain look. Can change after sending. */
+  ambience: Ambience | null;
 }
 
 export type RunStatus = "new" | "active" | "done";
@@ -175,6 +186,10 @@ export interface QuestStepView {
   party_sees_pick: boolean;
   /** Plan 143 — this character passes without rolling (`skills` is empty). */
   no_roll?: boolean;
+  /** Plan 144 — the paragraph to show big, the 3D die, and the reward card. */
+  shout?: string | null;
+  dice_3d?: boolean;
+  reward_card?: boolean;
 }
 
 /** What just happened: the roll, and what arriving at this step paid. */
@@ -219,6 +234,8 @@ export interface QuestRunView {
   recap: string | null;
   /** Plan 142 — nothing is paid or taken, and the party can't see it. */
   practice: boolean;
+  /** Plan 144 — the quest's look behind every step. */
+  ambience?: Ambience | null;
 }
 
 /** Plan 138 — a recap as the party gets it: who and their words, nothing about the quest. */

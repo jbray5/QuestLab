@@ -158,6 +158,41 @@ export function sentReply(runId: string, stepId: string): string | null {
   }
 }
 
+// ── One-time moments (Plan 144) ──────────────────────────────────────────────
+
+const fxKey = (runId: string, stepId: string) => `ql-quest-fx:${runId}:${stepId}`;
+
+/** Whether this phone already played this step's one-time moment. */
+export function fxSeen(runId: string, stepId: string): boolean {
+  try {
+    return localStorage.getItem(fxKey(runId, stepId)) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Remember that this step's one-time moment has played. */
+export function markFxSeen(runId: string, stepId: string): void {
+  try {
+    localStorage.setItem(fxKey(runId, stepId), "1");
+  } catch {
+    /* storage blocked: it can play again next time the screen opens */
+  }
+}
+
+/** A fresh start (practice "Start over", or the DM let them play again): every moment can play again. */
+export function forgetFx(runId: string): void {
+  try {
+    const prefix = fxKey(runId, "");
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const key = localStorage.key(i);
+      if (key?.startsWith(prefix)) localStorage.removeItem(key);
+    }
+  } catch {
+    /* storage blocked: nothing was kept */
+  }
+}
+
 // ── Pictures ─────────────────────────────────────────────────────────────────
 
 /** Where a step's picture lives: an upload is on the API's origin, not the frontend's. */
