@@ -282,8 +282,8 @@ function LookPanel({ step, onChange }: { step: QuestStep; onChange: (patch: Part
           onChange={(e) => onChange({ shout: e.target.value || null })}
         />
         <p style={HINT}>
-          Copy one paragraph of the text here, exactly. Their phone shows it bigger and gives one short shake the first
-          time it scrolls into view.
+          Copy one paragraph of the text here, exactly. It gets its own beat: their phone shows the words before it,
+          then after a tap, this line alone and bigger, with one short shake, then the rest.
         </p>
         {!shoutMatches(step.text, step.shout) && (
           <p style={{ ...HINT, color: "var(--amber-text)" }}>That doesn&rsquo;t match a paragraph of the text yet.</p>

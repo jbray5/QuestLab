@@ -114,8 +114,8 @@ class QuestStep(BaseModel):
     dragonborn lighting a fire. A ruling about a character, so it can change after sending too.
 
     Plan 144, how the step looks (so all three can change after sending):
-    - ``shout``: one paragraph of ``text``, shown big with a single shake the first time it
-      scrolls into view.
+    - ``shout``: one paragraph of ``text``. It gets its own beat on the phone: the words before
+      it, a tap, then the line alone and big with a single shake, then the rest.
     - ``dice_3d`` (check steps only): the roll lands on the 3D die the table uses.
     - ``reward_card``: the picture and what the step pays come after the words, as a card. The
       picture is only ever sent with this step, so nobody on another path can find it.

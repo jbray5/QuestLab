@@ -124,7 +124,9 @@ const CSS = `
 .qsq-fire[data-quiet] { animation: none; opacity: 0.55; }
 @keyframes qsqEmber { 0%,100% { opacity: 0.82; } 17% { opacity: 1; } 31% { opacity: 0.76; } 49% { opacity: 0.94; } 66% { opacity: 0.8; } 83% { opacity: 0.97; } }
 
-.qsq-shout { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 30px; line-height: 1.2; font-weight: 700; color: var(--story-text); }
+.qsq-beat { min-height: 36dvh; display: flex; align-items: center; justify-content: center; text-align: center; padding: 16px 8px;
+  animation: qsqRise 0.32s ease both; outline: none; }
+.qsq-shout { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 34px; line-height: 1.2; font-weight: 700; color: var(--story-text); }
 .qsq-quake { animation: qsqQuake 0.3s linear; }
 @keyframes qsqQuake { 0%,100% { transform: none; } 15% { transform: translate(-7px, 2px); } 30% { transform: translate(6px, -3px); } 45% { transform: translate(-5px, 3px); } 60% { transform: translate(4px, -2px); } 80% { transform: translate(-2px, 1px); } }
 
@@ -147,7 +149,7 @@ const CSS = `
   .qsq-card-new, .qsq-step, .qsq-wiggle, .qsq-die, .qsq-show-1, .qsq-show-2, .qsq-show-3 { animation: none; }
   .qsq-die-strip { animation: none; transform: translateY(var(--qsq-end)); }
   .qsq-glow { display: none; }
-  .qsq-fire, .qsq-quake, .qsq-reward, .qsq-coins i { animation: none; }
+  .qsq-fire, .qsq-quake, .qsq-reward, .qsq-coins i, .qsq-beat { animation: none; }
 }
 `;
 
@@ -666,42 +668,81 @@ function StepBody(props: StepProps) {
   }, []);
   const isEnd = step.kind === "end";
   const card = !!step.reward_card;
+  // Plan 144 — a big line gets its own beat: the words before it, Continue, then the line alone.
+  const parts = shoutParts(step.text, step.shout ?? null);
+  const [beat, setBeat] = useState<"lead" | "line">(parts?.before ? "lead" : "line");
+  const leading = !!parts && beat === "lead";
+  const ownScreen = !!parts?.before && beat === "line";
+  const toLine = () => {
+    setBeat("line");
+    window.scrollTo({ top: 0 });
+    ref.current?.focus({ preventScroll: true });
+  };
   return (
     <div ref={ref} tabIndex={-1} className="qsq-step" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      {help === "teach" && view.history.length === 0 && !isEnd && <span style={smallText}>You can leave any time. You'll come back to this same step.</span>}
-      {outcome?.die != null && <RollLine outcome={outcome} />}
-      {outcome?.no_roll && (
-        <span style={{ fontSize: 14, color: "var(--text2)" }}>
-          No roll needed · <b style={{ fontWeight: 600, color: "var(--accent-text)" }}>It worked</b>
-        </span>
+      {!ownScreen && (
+        <>
+          {help === "teach" && view.history.length === 0 && !isEnd && <span style={smallText}>You can leave any time. You'll come back to this same step.</span>}
+          {outcome?.die != null && <RollLine outcome={outcome} />}
+          {outcome?.no_roll && (
+            <span style={{ fontSize: 14, color: "var(--text2)" }}>
+              No roll needed · <b style={{ fontWeight: 600, color: "var(--accent-text)" }}>It worked</b>
+            </span>
+          )}
+          {!isEnd && !card && outcome && <Paid outcome={outcome} practice={view.practice} />}
+          {!card && <Picture url={step.image_url} caption={view.title} />}
+        </>
       )}
-      {!isEnd && !card && outcome && <Paid outcome={outcome} practice={view.practice} />}
-      {!card && <Picture url={step.image_url} caption={view.title} />}
-      {step.text && (
+      {step.text && !parts && (
         <Panel tone="story" style={{ padding: 16 }}>
-          <StoryWords text={step.text} shout={step.shout ?? null} runId={view.run_id} stepId={step.id} />
+          <p className="story" style={dmWords}>{step.text}</p>
         </Panel>
       )}
-      {card && <RewardCard url={step.image_url} caption={view.title} outcome={outcome} practice={view.practice} />}
-      {step.kind === "read" && <ContinueStep {...props} />}
-      {step.kind === "choice" && <ChoiceStep {...props} />}
-      {step.kind === "check" && (step.no_roll ? <NoRollStep {...props} /> : <CheckStep {...props} />)}
-      {step.kind === "reply" && <ReplyStep {...props} />}
-      {isEnd && <EndStep {...props} />}
+      {parts && leading && (
+        <Panel tone="story" style={{ padding: 16 }}>
+          <p className="story" style={dmWords}>{parts.before}</p>
+        </Panel>
+      )}
+      {parts && !leading && <ShoutBeat line={parts.line} after={parts.after} runId={view.run_id} stepId={step.id} />}
+      {leading ? (
+        <button type="button" className="btn btn-primary" onClick={toLine} style={{ minHeight: 54, fontSize: 17, borderRadius: 12 }}>
+          Continue
+        </button>
+      ) : (
+        <>
+          {card && <RewardCard url={step.image_url} caption={view.title} outcome={outcome} practice={view.practice} />}
+          {step.kind === "read" && <ContinueStep {...props} />}
+          {step.kind === "choice" && <ChoiceStep {...props} />}
+          {step.kind === "check" && (step.no_roll ? <NoRollStep {...props} /> : <CheckStep {...props} />)}
+          {step.kind === "reply" && <ReplyStep {...props} />}
+          {isEnd && <EndStep {...props} />}
+        </>
+      )}
       {err && <span role="alert" style={{ fontSize: 15, color: "var(--danger-text)" }}>{err}</span>}
     </div>
   );
 }
 
-/**
- * Plan 144 — the step's words. `shout`, one paragraph of them, comes out big, and the first time it
- * scrolls into view the screen gives one short shake and the phone one short buzz. Reduced motion
- * keeps the big words and skips the rest.
- */
-function StoryWords({ text, shout, runId, stepId }: { text: string; shout: string | null; runId: string; stepId: string }) {
-  const ref = useRef<HTMLParagraphElement>(null);
-  const pieces = shout ? text.split(/(\n\s*\n)/) : [];
+/** Plan 144 — a step's words around its big line, or null if the line isn't one of its paragraphs. */
+function shoutParts(text: string, shout: string | null): { before: string; line: string; after: string } | null {
+  if (!shout) return null;
+  const pieces = text.split(/(\n\s*\n)/);
   const at = pieces.findIndex((p, i) => i % 2 === 0 && p.trim() === shout);
+  if (at < 0) return null;
+  return {
+    before: pieces.slice(0, at).join("").replace(/\s+$/, ""),
+    line: pieces[at].trim(),
+    after: pieces.slice(at + 1).join("").replace(/^\s+/, ""),
+  };
+}
+
+/**
+ * Plan 144 — the big line on its own beat, then the words after it. As it lands, the screen gives
+ * one short shake and the phone one short buzz, once per playthrough. Reduced motion keeps the big
+ * words and skips the rest.
+ */
+function ShoutBeat({ line, after, runId, stepId }: { line: string; after: string; runId: string; stepId: string }) {
+  const ref = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     const el = ref.current;
     if (!el || typeof IntersectionObserver === "undefined") return;
@@ -712,29 +753,34 @@ function StoryWords({ text, shout, runId, stepId }: { text: string; shout: strin
         if (fxSeen(runId, stepId)) return;
         markFxSeen(runId, stepId);
         if (prefersReducedMotion()) return;
-        const stage = el.closest("main");
-        if (stage) {
-          stage.classList.remove("qsq-quake");
-          void stage.offsetWidth;
-          stage.classList.add("qsq-quake");
-          window.setTimeout(() => stage.classList.remove("qsq-quake"), 400);
-        }
-        buzz(120);
+        // A beat after it lands, so it arrives and then shakes.
+        window.setTimeout(() => {
+          const stage = el.closest("main");
+          if (stage) {
+            stage.classList.remove("qsq-quake");
+            void stage.offsetWidth;
+            stage.classList.add("qsq-quake");
+            window.setTimeout(() => stage.classList.remove("qsq-quake"), 400);
+          }
+          buzz(120);
+        }, 220);
       },
       { threshold: 0.6 },
     );
     io.observe(el);
     return () => io.disconnect();
-  }, [runId, stepId, at]);
-  if (at < 0) return <p className="story" style={dmWords}>{text}</p>;
-  const before = pieces.slice(0, at).join("").replace(/\s+$/, "");
-  const after = pieces.slice(at + 1).join("").replace(/^\s+/, "");
+  }, [runId, stepId]);
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 30 }}>
-      {before && <p className="story" style={dmWords}>{before}</p>}
-      <p ref={ref} className="story qsq-shout">{pieces[at].trim()}</p>
-      {after && <p className="story" style={dmWords}>{after}</p>}
-    </div>
+    <>
+      <div className="qsq-beat">
+        <p ref={ref} className="story qsq-shout">{line}</p>
+      </div>
+      {after && (
+        <Panel tone="story" style={{ padding: 16 }}>
+          <p className="story" style={dmWords}>{after}</p>
+        </Panel>
+      )}
+    </>
   );
 }
 

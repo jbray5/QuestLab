@@ -15,7 +15,7 @@ Justin's story side handed over Willa's quest, "What Mira Asks" (23 steps, his f
 
 When done, the DM can turn on:
 - **Campfire glow** (whole quest): a slow, low ember light behind every step. It dims and holds on reply steps while the player writes.
-- **Big line** (a step): one paragraph of the step's text, shown bigger, with one short shake and one short buzz the first time it scrolls into view, once per playthrough.
+- **Big line** (a step): one paragraph of the step's text, on its own beat: the words before it, Continue, then the line alone and bigger with one short shake and one short buzz (once per playthrough), then the words after it.
 - **3D die** (a check): the roll lands on the same three.js die the TV uses, then the roll, bonus, total and verdict as before.
 - **Reward card** (a step): after the words, a card rises in with the step's picture (plain parchment until there is one), coins dropping beside the gold, and the items' names.
 
@@ -54,6 +54,7 @@ The quest itself is loaded by a script outside the repo (the campaign's story ne
 | 2026-12-01 | Which die | The phone's flat die; the TV's 3D die | The 3D die, opt-in per check | "Use the animated dice the app already has elsewhere"; it lands on the server's number |
 | 2026-12-01 | The shouted line | Markup in the text; a field naming a paragraph | A field (`shout`) that must equal one paragraph | Text stays plain (never HTML); the server can check it |
 | 2026-12-01 | Reward card's picture | A new field; the step's picture | The step's picture | Already sent only with its step, so the other path never sees it |
+| 2026-12-01 | The big line's moment (a playtest found it buried at the bottom of a long step) | Shake when it scrolls into view; split the step into two; a beat inside the step | A beat inside the step | Its own screen without changing step numbers, routing or words; any quest's big line gets it |
 | 2026-12-01 | Looks after sending | Frozen like checks; editable like words | Editable | They change nothing about where a run goes or what it pays |
 
 ---
@@ -79,7 +80,7 @@ Domain, service, migration, API (no new routes), frontend.
 - Locally (WebKit, 390 wide), on a copy of the local Try Quest Creator data with What Mira Asks loaded:
   - Every path in practice: truth, short version pass and fail, joke pass and fail, Insight pass and fail from Step 10 and Step 13. Eight end on Step 20; the two that fail Step 13 end on Step 23.
   - The glow is on every step and holds still, dimmed, on reply steps. The 3D die draws and lands; roll, bonus, total and verdict follow.
-  - Step 17's line is 30 px against 19, shakes once and buzzes once (120 ms), and not again on scroll or reload.
+  - Step 17 shows the words up to "He fills his chest.", then Continue; the line arrives alone at 34 px against 19, shakes once and buzzes once (120 ms), with "Edrik wakes up…" below; not again after a reload.
   - On Step 20 the card comes after the words with "+25 gp" and "Loose Star Page", and its picture is requested only then. On the Step 23 path the picture is never requested, isn't in the page source, and no response carries it.
   - With reduced motion: the glow, card and coins are still, the die is the flat one, and there's no shake or buzz for the line.
   - "What players did" shows both of Willa's answers, labelled Step 16 and Step 19.
