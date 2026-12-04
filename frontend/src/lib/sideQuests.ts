@@ -1,4 +1,5 @@
 import type {
+  Ambience,
   QuestLogEntry,
   QuestOption,
   QuestStep,
@@ -35,6 +36,8 @@ export const QUEST_LIMITS = {
   gpMax: 10000,
   dcMin: 1,
   dcMax: 30,
+  shout: 400,
+  shown: 120,
   ping: 2000,
 } as const;
 
@@ -82,9 +85,11 @@ export interface QuestDraft {
   title: string;
   teaser: string;
   steps: QuestStep[];
+  /** Plan 144. Missing from a backup saved before it existed. */
+  ambience?: Ambience | null;
 }
 
-export const BLANK_DRAFT: QuestDraft = { title: "", teaser: "", steps: [] };
+export const BLANK_DRAFT: QuestDraft = { title: "", teaser: "", steps: [], ambience: null };
 
 /** A short id, unique within a quest. Works over plain http too, unlike `randomUUID`. */
 export function newStepId(): string {
@@ -114,6 +119,10 @@ export function blankStep(kind: StepKind): QuestStep {
     damage: null,
     text_for: {},
     no_roll: [],
+    shout: null,
+    dice_3d: false,
+    reward_card: false,
+    shown_reward: null,
   };
 }
 
@@ -192,7 +201,12 @@ export function draftFromQuest(quest: SideQuest): QuestDraft {
     const open = i === last ? mapLinks(step, (link) => link ?? NEXT_IN_LIST) : step;
     return open.kind === "choice" && quest.status !== "sent" ? changeKind(open, "choice") : open;
   });
-  return { title: quest.title === UNTITLED ? "" : quest.title, teaser: quest.teaser, steps };
+  return {
+    title: quest.title === UNTITLED ? "" : quest.title,
+    teaser: quest.teaser,
+    steps,
+    ambience: quest.ambience ?? null,
+  };
 }
 
 /** Only the fields this kind of step uses. An option with no words isn't saved. */
@@ -208,6 +222,10 @@ function cleanStep(step: QuestStep): QuestStep {
     fail_next: null,
     party_sees: step.kind === "choice" && !!step.party_sees,
     no_roll: step.kind === "check" ? (step.no_roll ?? []) : [],
+    shout: step.shout?.trim() || null,
+    dice_3d: step.kind === "check" && !!step.dice_3d,
+    reward_card: !!step.reward_card,
+    shown_reward: step.shown_reward?.trim() || null,
   };
   if (step.kind === "read" || step.kind === "reply") clean.next = step.next;
   if (step.kind === "choice") {
@@ -240,7 +258,19 @@ export function draftToInput(draft: QuestDraft, sent: boolean): SideQuestInput {
     teaser: draft.teaser.trim(),
     steps,
     start_step: steps[0]?.id ?? null,
+    ambience: draft.ambience ?? null,
   };
+}
+
+/** Plan 144 — whether `shout` is one of the paragraphs of `text`, as the server checks it. */
+export function shoutMatches(text: string, shout: string | null): boolean {
+  const line = shout?.trim();
+  return !line || text.split(/\n\s*\n/).some((p) => p.trim() === line);
+}
+
+/** Plan 144 — how many of a step's looks are on, for the editor's button. */
+export function looksOn(step: QuestStep): number {
+  return [!!step.shout?.trim(), step.kind === "check" && !!step.dice_3d, !!step.reward_card].filter(Boolean).length;
 }
 
 /** What only the form can tell: things the server can't see or would refuse outright. */
@@ -307,6 +337,7 @@ export function rewardSummary(step: QuestStep): string {
   const bits: string[] = [];
   if (step.gp) bits.push(formatGp(step.gp));
   if (step.item_ids.length) bits.push(step.item_ids.length === 1 ? "1 item" : `${step.item_ids.length} items`);
+  if (step.shown_reward?.trim()) bits.push("1 to show");
   if (step.damage) bits.push(`${step.damage} damage`);
   return bits.join(", ");
 }
@@ -347,6 +378,7 @@ export function logRewards(entry: QuestLogEntry): string[] {
   return [
     ...(entry.gp ? [formatGp(entry.gp)] : []),
     ...entry.items.map((name) => `Got: ${name}`),
+    ...(entry.shown ? [`Got: ${entry.shown}`] : []),
     ...(entry.damage ? [`Took ${entry.damage} damage`] : []),
   ];
 }

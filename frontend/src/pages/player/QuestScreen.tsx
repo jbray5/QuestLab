@@ -10,9 +10,9 @@
  * Plan 138: at the end of a quest a player can tell the party what happened, in their own words.
  * That's the only thing about a quest that ever reaches another phone.
  */
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Component, Suspense, lazy, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Backpack, ChevronDown, ChevronLeft, ChevronRight, Coins, Dices, HeartCrack, Scroll, Vibrate } from "lucide-react";
+import { Backpack, ChevronDown, ChevronLeft, ChevronRight, Coins, Dices, Gift, HeartCrack, Scroll, Vibrate } from "lucide-react";
 
 import {
   playQuestsApi,
@@ -28,8 +28,11 @@ import { zoomable } from "../../lib/lightbox";
 import {
   askForMotion,
   buzz,
+  forgetFx,
+  fxSeen,
   keepSentReply,
   loadQuestDraft,
+  markFxSeen,
   motionStart,
   prefersReducedMotion,
   questImageSrc,
@@ -50,6 +53,10 @@ const MAX_REPLY = 2000;
 const MAX_RECAP = 1500;
 const RECAP_DRAFT = "recap";
 const NO_CONNECTION = "No connection. Check your Wi-Fi and try again.";
+// Plan 144: the table's 3D die, loaded only for a check that asks for it.
+const DIE_3D_MS = 1500;
+const loadDie3D = () => import("../../components/table/Dice3D");
+const Dice3D = lazy(loadDie3D);
 
 const CSS = `
 .qsq-card-new { animation: qsqArrive 0.5s cubic-bezier(0.16,1,0.3,1) both, qsqBreathe 3.2s ease-in-out 0.5s infinite; border-radius: 14px; }
@@ -106,10 +113,43 @@ const CSS = `
 .qsq-moment[data-real] .qsq-show-3 { animation-delay: 0.75s; }
 @keyframes qsqVerdict { from { transform: scale(0.7); opacity: 0; } 70% { transform: scale(1.08); opacity: 1; } to { transform: none; opacity: 1; } }
 
+.qsq-moment[data-die3d] .qsq-show-1 { animation-delay: ${(DIE_3D_MS + 650) / 1000}s; }
+.qsq-moment[data-die3d] .qsq-show-2 { animation-delay: ${(DIE_3D_MS + 1000) / 1000}s; }
+.qsq-moment[data-die3d] .qsq-show-3 { animation-delay: ${(DIE_3D_MS + 1450) / 1000}s; }
+.qsq-die3d { position: relative; width: min(80vw, 320px); height: 210px; }
+
+.qsq-fire { position: fixed; left: 0; right: 0; bottom: 0; height: 75dvh; pointer-events: none; z-index: 0;
+  background: radial-gradient(120% 75% at 50% 100%, rgba(226,116,46,0.2), rgba(170,66,22,0.08) 48%, transparent 76%);
+  animation: qsqEmber 6.5s ease-in-out infinite; transition: opacity 1.2s ease; }
+.qsq-fire[data-quiet] { animation: none; opacity: 0.55; }
+@keyframes qsqEmber { 0%,100% { opacity: 0.82; } 17% { opacity: 1; } 31% { opacity: 0.76; } 49% { opacity: 0.94; } 66% { opacity: 0.8; } 83% { opacity: 0.97; } }
+
+.qsq-beat { min-height: 36dvh; display: flex; align-items: center; justify-content: center; text-align: center; padding: 16px 8px;
+  animation: qsqRise 0.32s ease both; outline: none; }
+.qsq-shout { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 34px; line-height: 1.2; font-weight: 700; color: var(--story-text); }
+.qsq-quake { animation: qsqQuake 0.3s linear; }
+@keyframes qsqQuake { 0%,100% { transform: none; } 15% { transform: translate(-7px, 2px); } 30% { transform: translate(6px, -3px); } 45% { transform: translate(-5px, 3px); } 60% { transform: translate(4px, -2px); } 80% { transform: translate(-2px, 1px); } }
+
+.qsq-reward { display: flex; flex-direction: column; gap: 12px; padding: 12px; border-radius: 14px; border: 1px solid var(--accent-edge);
+  background: var(--surface2); animation: qsqCardUp 0.7s cubic-bezier(0.16,1,0.3,1) 0.35s both; }
+@keyframes qsqCardUp { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+.qsq-reward-art { display: block; width: 100%; max-height: 46dvh; object-fit: contain; border-radius: 10px; cursor: zoom-in; }
+.qsq-parchment { aspect-ratio: 3 / 2; max-height: none; cursor: default; background: linear-gradient(160deg, #eadbb4, #d6c08f); }
+.qsq-reward-row { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }
+.qsq-coins { display: inline-flex; flex-shrink: 0; width: 46px; }
+.qsq-coins i { width: 16px; height: 16px; margin-right: -6px; border-radius: 50%; border: 1px solid #8a6516;
+  background: radial-gradient(circle at 35% 35%, #ffe7a3, #d9a933 58%, #a27818); animation: qsqCoin 0.45s cubic-bezier(0.3,1.5,0.5,1) both; }
+.qsq-coins i:nth-child(1) { animation-delay: 0.95s; }
+.qsq-coins i:nth-child(2) { animation-delay: 1.1s; }
+.qsq-coins i:nth-child(3) { animation-delay: 1.25s; }
+.qsq-coins i:nth-child(4) { animation-delay: 1.4s; }
+@keyframes qsqCoin { from { transform: translateY(-46px); opacity: 0; } 60% { opacity: 1; } to { transform: none; opacity: 1; } }
+
 @media (prefers-reduced-motion: reduce) {
   .qsq-card-new, .qsq-step, .qsq-wiggle, .qsq-die, .qsq-show-1, .qsq-show-2, .qsq-show-3 { animation: none; }
   .qsq-die-strip { animation: none; transform: translateY(var(--qsq-end)); }
   .qsq-glow { display: none; }
+  .qsq-fire, .qsq-quake, .qsq-reward, .qsq-coins i, .qsq-beat { animation: none; }
 }
 `;
 
@@ -438,7 +478,7 @@ export default function QuestScreen({ runId }: { runId: string }) {
   const after = useAfterMove();
   const [moving, setMoving] = useState(false);
   const inFlight = useRef(false);
-  const [moment, setMoment] = useState<QuestOutcome | null>(null);
+  const [moment, setMoment] = useState<{ outcome: QuestOutcome; die3d: boolean } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [goneAfterMove, setGoneAfterMove] = useState(false);
   const [motion, setMotion] = useState<MotionState>(motionStart);
@@ -464,6 +504,12 @@ export default function QuestScreen({ runId }: { runId: string }) {
   });
   const gone = goneAfterMove || (!!error && !checking && !!cards && !cards.some((c) => c.run_id === runId));
 
+  // Plan 144 — back at the start with nothing behind them: one-time moments can play again.
+  const fresh = !!view && view.history.length === 0;
+  useEffect(() => {
+    if (fresh) forgetFx(runId);
+  }, [fresh, runId]);
+
   const move = async (m: QuestMove) => {
     if (inFlight.current || !view) return;
     inFlight.current = true;
@@ -475,7 +521,9 @@ export default function QuestScreen({ runId }: { runId: string }) {
       setPlayed(true);
       if (view.step.kind === "reply") saveQuestDraft(runId, view.step.id, "");
       after(next);
-      if (view.step.kind === "check" && next.step.id !== view.step.id && next.outcome?.die != null) setMoment(next.outcome);
+      if (view.step.kind === "check" && next.step.id !== view.step.id && next.outcome?.die != null) {
+        setMoment({ outcome: next.outcome, die3d: !!view.step.dice_3d });
+      }
     } catch (e) {
       try {
         const now = await qc.fetchQuery({ queryKey: ["play-quests", pcId], queryFn: () => playQuestsApi.list(pcId), staleTime: 0, retry: false });
@@ -532,7 +580,7 @@ export default function QuestScreen({ runId }: { runId: string }) {
   } else if (view.status === "new") {
     body = <Unopened view={view} />;
   } else if (moment) {
-    body = <RollMoment outcome={moment} onDone={() => setMoment(null)} />;
+    body = <RollMoment outcome={moment.outcome} die3d={moment.die3d} onDone={() => setMoment(null)} />;
   } else {
     const rereading = view.status === "done" && !played;
     body = (
@@ -547,6 +595,9 @@ export default function QuestScreen({ runId }: { runId: string }) {
   return (
     <>
       <style>{CSS}</style>
+      {view?.ambience === "campfire" && (
+        <div aria-hidden className="qsq-fire" data-quiet={view.step.kind === "reply" && !moment ? "" : undefined} />
+      )}
       <div aria-hidden className="qsq-glow" />
       <header style={{ position: "sticky", top: 0, zIndex: 20, display: "flex", alignItems: "center", gap: 4, padding: "8px 16px 8px 6px", background: "var(--bg)", borderBottom: "1px solid var(--border)" }}>
         <button type="button" aria-label="Back to the game" onClick={nav.close} style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 44, height: 44, flexShrink: 0, background: "transparent", border: "none", color: "var(--text2)", cursor: "pointer" }}>
@@ -554,7 +605,7 @@ export default function QuestScreen({ runId }: { runId: string }) {
         </button>
         <h1 className="story" style={{ margin: 0, fontWeight: 700, fontSize: 19, lineHeight: 1.2, minWidth: 0, overflowWrap: "anywhere", ...clamp(2) }}>{view?.title ?? "Side quest"}</h1>
       </header>
-      <main style={{ flex: 1, padding: "12px 16px calc(32px + env(safe-area-inset-bottom, 0px))", display: "flex", flexDirection: "column", gap: 12 }}>
+      <main style={{ position: "relative", zIndex: 1, flex: 1, padding: "12px 16px calc(32px + env(safe-area-inset-bottom, 0px))", display: "flex", flexDirection: "column", gap: 12 }}>
         {yourTurn && (
           <Panel tone="lit" style={{ flexDirection: "row", alignItems: "center", gap: 10, padding: "8px 12px" }}>
             <span style={{ flex: 1, fontWeight: 600 }}>It's your turn in the fight.</span>
@@ -616,29 +667,169 @@ function StepBody(props: StepProps) {
     window.scrollTo({ top: 0 });
   }, []);
   const isEnd = step.kind === "end";
+  const card = !!step.reward_card;
+  // Plan 144 — a big line gets its own beat: the words before it, Continue, then the line alone.
+  const parts = shoutParts(step.text, step.shout ?? null);
+  const [beat, setBeat] = useState<"lead" | "line">(parts?.before ? "lead" : "line");
+  const leading = !!parts && beat === "lead";
+  const ownScreen = !!parts?.before && beat === "line";
+  const toLine = () => {
+    setBeat("line");
+    window.scrollTo({ top: 0 });
+    ref.current?.focus({ preventScroll: true });
+  };
   return (
     <div ref={ref} tabIndex={-1} className="qsq-step" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      {help === "teach" && view.history.length === 0 && !isEnd && <span style={smallText}>You can leave any time. You'll come back to this same step.</span>}
-      {outcome?.die != null && <RollLine outcome={outcome} />}
-      {outcome?.no_roll && (
-        <span style={{ fontSize: 14, color: "var(--text2)" }}>
-          No roll needed · <b style={{ fontWeight: 600, color: "var(--accent-text)" }}>It worked</b>
-        </span>
+      {!ownScreen && (
+        <>
+          {help === "teach" && view.history.length === 0 && !isEnd && <span style={smallText}>You can leave any time. You'll come back to this same step.</span>}
+          {outcome?.die != null && <RollLine outcome={outcome} />}
+          {outcome?.no_roll && (
+            <span style={{ fontSize: 14, color: "var(--text2)" }}>
+              No roll needed · <b style={{ fontWeight: 600, color: "var(--accent-text)" }}>It worked</b>
+            </span>
+          )}
+          {!isEnd && !card && outcome && <Paid outcome={outcome} practice={view.practice} />}
+          {!card && <Picture url={step.image_url} caption={view.title} />}
+        </>
       )}
-      {!isEnd && outcome && <Paid outcome={outcome} practice={view.practice} />}
-      <Picture url={step.image_url} caption={view.title} />
-      {step.text && (
+      {step.text && !parts && (
         <Panel tone="story" style={{ padding: 16 }}>
           <p className="story" style={dmWords}>{step.text}</p>
         </Panel>
       )}
-      {step.kind === "read" && <ContinueStep {...props} />}
-      {step.kind === "choice" && <ChoiceStep {...props} />}
-      {step.kind === "check" && (step.no_roll ? <NoRollStep {...props} /> : <CheckStep {...props} />)}
-      {step.kind === "reply" && <ReplyStep {...props} />}
-      {isEnd && <EndStep {...props} />}
+      {parts && leading && (
+        <Panel tone="story" style={{ padding: 16 }}>
+          <p className="story" style={dmWords}>{parts.before}</p>
+        </Panel>
+      )}
+      {parts && !leading && <ShoutBeat line={parts.line} after={parts.after} runId={view.run_id} stepId={step.id} />}
+      {leading ? (
+        <button type="button" className="btn btn-primary" onClick={toLine} style={{ minHeight: 54, fontSize: 17, borderRadius: 12 }}>
+          Continue
+        </button>
+      ) : (
+        <>
+          {card && <RewardCard url={step.image_url} caption={view.title} outcome={outcome} practice={view.practice} />}
+          {step.kind === "read" && <ContinueStep {...props} />}
+          {step.kind === "choice" && <ChoiceStep {...props} />}
+          {step.kind === "check" && (step.no_roll ? <NoRollStep {...props} /> : <CheckStep {...props} />)}
+          {step.kind === "reply" && <ReplyStep {...props} />}
+          {isEnd && <EndStep {...props} />}
+        </>
+      )}
       {err && <span role="alert" style={{ fontSize: 15, color: "var(--danger-text)" }}>{err}</span>}
     </div>
+  );
+}
+
+/** Plan 144 — a step's words around its big line, or null if the line isn't one of its paragraphs. */
+function shoutParts(text: string, shout: string | null): { before: string; line: string; after: string } | null {
+  if (!shout) return null;
+  const pieces = text.split(/(\n\s*\n)/);
+  const at = pieces.findIndex((p, i) => i % 2 === 0 && p.trim() === shout);
+  if (at < 0) return null;
+  return {
+    before: pieces.slice(0, at).join("").replace(/\s+$/, ""),
+    line: pieces[at].trim(),
+    after: pieces.slice(at + 1).join("").replace(/^\s+/, ""),
+  };
+}
+
+/**
+ * Plan 144 — the big line on its own beat, then the words after it. As it lands, the screen gives
+ * one short shake and the phone one short buzz, once per playthrough. Reduced motion keeps the big
+ * words and skips the rest.
+ */
+function ShoutBeat({ line, after, runId, stepId }: { line: string; after: string; runId: string; stepId: string }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        io.disconnect();
+        if (fxSeen(runId, stepId)) return;
+        markFxSeen(runId, stepId);
+        if (prefersReducedMotion()) return;
+        // A beat after it lands, so it arrives and then shakes.
+        window.setTimeout(() => {
+          const stage = el.closest("main");
+          if (stage) {
+            stage.classList.remove("qsq-quake");
+            void stage.offsetWidth;
+            stage.classList.add("qsq-quake");
+            window.setTimeout(() => stage.classList.remove("qsq-quake"), 400);
+          }
+          buzz(120);
+        }, 220);
+      },
+      { threshold: 0.6 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [runId, stepId]);
+  return (
+    <>
+      <div className="qsq-beat">
+        <p ref={ref} className="story qsq-shout">{line}</p>
+      </div>
+      {after && (
+        <Panel tone="story" style={{ padding: 16 }}>
+          <p className="story" style={dmWords}>{after}</p>
+        </Panel>
+      )}
+    </>
+  );
+}
+
+/**
+ * Plan 144 — the step's picture and what arriving paid, on a card that rises in after the words.
+ * The picture is only in this step's payload, so it loads here and nowhere else. One that won't
+ * load shows plain parchment; a step with no picture (Plan 145) gets a card of just the rewards.
+ */
+function RewardCard({ url, caption, outcome, practice }: { url: string | null; caption: string; outcome: QuestOutcome | null; practice: boolean }) {
+  const [broken, setBroken] = useState(false);
+  const gp = outcome?.gp ?? 0;
+  const items = outcome?.items ?? [];
+  const shown = outcome?.shown ?? null;
+  const damage = outcome?.damage ?? 0;
+  const src = url && !broken ? questImageSrc(url) : null;
+  return (
+    <section className="qsq-reward" aria-label="What you got">
+      {src && <img src={src} {...zoomable(src, caption)} alt="A picture from your DM. Tap to enlarge." className="qsq-reward-art" onError={() => setBroken(true)} />}
+      {url && broken && <div aria-hidden className="qsq-reward-art qsq-parchment" />}
+      {gp !== 0 && (
+        <div className="qsq-reward-row">
+          {gp > 0 ? (
+            <span aria-hidden className="qsq-coins"><i /><i /><i /><i /></span>
+          ) : (
+            <Coins size={18} color="var(--amber)" aria-hidden style={{ flexShrink: 0 }} />
+          )}
+          <GoldLine gp={gp} terse />
+        </div>
+      )}
+      {items.map((name, i) => (
+        <div key={`${name}-${i}`} className="qsq-reward-row">
+          <Backpack size={18} color="var(--teal-text)" aria-hidden style={{ flexShrink: 0 }} />
+          <span>{name}</span>
+        </div>
+      ))}
+      {shown && (
+        <div className="qsq-reward-row">
+          <Gift size={18} color="var(--teal-text)" aria-hidden style={{ flexShrink: 0 }} />
+          <span>{shown}</span>
+        </div>
+      )}
+      {damage > 0 && (
+        <div className="qsq-reward-row">
+          <HeartCrack size={18} color="var(--danger-text)" aria-hidden style={{ flexShrink: 0 }} />
+          <span>{`−${damage} HP`}</span>
+        </div>
+      )}
+      {practice && <span style={{ fontSize: 13, color: "var(--text2)" }}>Practice, so your sheet didn&rsquo;t change.</span>}
+    </section>
   );
 }
 
@@ -699,6 +890,10 @@ function CheckStep({ view, busy, onMove, motion, setMotion }: StepProps) {
     if (skill) onMove({ step_id: step.id, skill: skill.name, real: withReal });
   };
   useShake(!!skill && motion === "on" && !busy, () => roll());
+  // Plan 144 — fetch the 3D die while they decide, so it's ready when they roll.
+  useEffect(() => {
+    if (step.dice_3d && !prefersReducedMotion()) void loadDie3D().catch(() => undefined);
+  }, [step.dice_3d]);
   const arm = () => {
     if (motion === "ask") void askForMotion().then(setMotion);
   };
@@ -816,7 +1011,7 @@ function EndStep({ view, rereading, onClose }: StepProps) {
   const { outcome } = view;
   return (
     <>
-      {outcome && <Paid outcome={outcome} big practice={view.practice} />}
+      {outcome && !view.step.reward_card && <Paid outcome={outcome} big practice={view.practice} />}
       {help === "teach" && !rereading && <span style={smallText}>You finished this side quest. You can read it again from your Journal.</span>}
       {!view.practice && <TellParty view={view} />}
       <button type="button" className="btn btn-primary" onClick={onClose} style={{ minHeight: 54, fontSize: 17, borderRadius: 12 }}>
@@ -893,19 +1088,56 @@ function TellParty({ view }: { view: QuestRunView }) {
 
 // ── Results, rewards and the way here ────────────────────────────────────────
 
-/** The moment a check lands, before the next step's words. The animation holds the verdict back. */
-function RollMoment({ outcome, onDone }: { outcome: QuestOutcome; onDone: () => void }) {
+/** Plan 144 — if the 3D die can't load or draw (an old phone, no WebGL), the flat die stands in. */
+class DieFallback extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true };
+  }
+
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
+
+/** The flat d20, with the numbers spinning past before it lands. */
+function FlatDie({ face, real }: { face: number; real: boolean }) {
+  // No randomness needed: nobody can read them.
+  const strip = real ? [face] : [...Array.from({ length: 8 }, (_, i) => ((face * 7 + i * 13) % 20) + 1), face];
+  return (
+    <div aria-hidden className="qsq-die">
+      <svg viewBox="0 0 132 132" width="132" height="132">
+        <polygon points="66,4 120,35 120,97 66,128 12,97 12,35" fill="var(--surface3)" stroke="var(--accent-edge)" strokeWidth="2.5" strokeLinejoin="round" />
+        <polygon points="66,30 98,84 34,84" fill="var(--surface2)" stroke="var(--border2)" strokeWidth="1.5" strokeLinejoin="round" />
+        <path d="M66 4 66 30M12 35 66 30M120 35 66 30M12 35 34 84M120 35 98 84M12 97 34 84M120 97 98 84M66 128 34 84M66 128 98 84" stroke="var(--border2)" strokeWidth="1.5" fill="none" />
+      </svg>
+      <div className="qsq-die-window">
+        <div className="qsq-die-strip" style={{ "--qsq-end": `-${(strip.length - 1) * 56}px` } as CSSProperties}>
+          {strip.map((n, i) => (
+            <span key={i}>{n}</span>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The moment a check lands, before the next step's words. The animation holds the verdict back.
+ * Plan 144: `die3d` lands it on the table's 3D die instead (not for a real die or reduced motion).
+ */
+function RollMoment({ outcome, die3d, onDone }: { outcome: QuestOutcome; die3d: boolean; onDone: () => void }) {
   const { die, bonus, total, passed, real, skill } = outcome;
   const ref = useRef<HTMLDivElement>(null);
+  const [fancy] = useState(() => die3d && !real && !prefersReducedMotion());
   useEffect(() => {
     ref.current?.focus({ preventScroll: true });
     window.scrollTo({ top: 0 });
-    const t = window.setTimeout(() => buzz(passed ? [40, 30, 90] : [140]), real ? 300 : 850);
+    const t = window.setTimeout(() => buzz(passed ? [40, 30, 90] : [140]), real ? 300 : fancy ? DIE_3D_MS + 650 : 850);
     return () => window.clearTimeout(t);
-  }, [passed, real]);
+  }, [passed, real, fancy]);
   const face = die ?? 0;
-  // The numbers that spin past before the die lands. No randomness needed: nobody can read them.
-  const strip = real ? [face] : [...Array.from({ length: 8 }, (_, i) => ((face * 7 + i * 13) % 20) + 1), face];
   const verdict = passed ? "It worked" : "It didn't";
   return (
     <div
@@ -913,24 +1145,22 @@ function RollMoment({ outcome, onDone }: { outcome: QuestOutcome; onDone: () => 
       tabIndex={-1}
       className="qsq-moment"
       data-real={real ? "" : undefined}
+      data-die3d={fancy ? "" : undefined}
       role="group"
       aria-label={`${skill ?? "Check"}: you rolled ${die}, ${fmt(bonus ?? 0)}, ${total} in all. ${verdict}.`}
     >
       {skill && <span style={{ fontSize: 15, color: "var(--text2)" }}>{skill} check</span>}
-      <div aria-hidden className="qsq-die">
-        <svg viewBox="0 0 132 132" width="132" height="132">
-          <polygon points="66,4 120,35 120,97 66,128 12,97 12,35" fill="var(--surface3)" stroke="var(--accent-edge)" strokeWidth="2.5" strokeLinejoin="round" />
-          <polygon points="66,30 98,84 34,84" fill="var(--surface2)" stroke="var(--border2)" strokeWidth="1.5" strokeLinejoin="round" />
-          <path d="M66 4 66 30M12 35 66 30M120 35 66 30M12 35 34 84M120 35 98 84M12 97 34 84M120 97 98 84M66 128 34 84M66 128 98 84" stroke="var(--border2)" strokeWidth="1.5" fill="none" />
-        </svg>
-        <div className="qsq-die-window">
-          <div className="qsq-die-strip" style={{ "--qsq-end": `-${(strip.length - 1) * 56}px` } as CSSProperties}>
-            {strip.map((n, i) => (
-              <span key={i}>{n}</span>
-            ))}
+      {fancy ? (
+        <DieFallback fallback={<FlatDie face={face} real={!!real} />}>
+          <div aria-hidden className="qsq-die3d">
+            <Suspense fallback={null}>
+              <Dice3D die="d20" rollKey="quest-roll" durationMs={DIE_3D_MS} result={face} />
+            </Suspense>
           </div>
-        </div>
-      </div>
+        </DieFallback>
+      ) : (
+        <FlatDie face={face} real={!!real} />
+      )}
       <div aria-hidden className="qsq-show-1 num" style={{ fontSize: 26, fontWeight: 600 }}>
         {die} <span style={{ color: "var(--text2)" }}>{fmt(bonus ?? 0)}</span> = {total}
       </div>
@@ -975,14 +1205,14 @@ function GoldLine({ gp, terse }: { gp: number; terse: boolean }) {
 function Paid({ outcome, big, practice }: { outcome: QuestOutcome; big?: boolean; practice?: boolean }) {
   const { help } = usePlayer();
   const { gp, items } = outcome;
+  const shown = outcome.shown ?? null;
   const damage = outcome.damage ?? 0;
-  if (!gp && items.length === 0 && !damage) return null;
+  const got = items.length > 0 || !!shown;
+  if (!gp && !got && !damage) return null;
   const size = big ? 17 : 15;
   return (
     <Panel tone="tip" style={{ gap: 6, padding: big ? "14px" : "8px 12px" }}>
-      {big && (
-        <Heading>{!gp && !items.length ? "What it cost you" : gp < 0 && !items.length ? "What you paid" : "What you got"}</Heading>
-      )}
+      {big && <Heading>{!gp && !got ? "What it cost you" : gp < 0 && !got ? "What you paid" : "What you got"}</Heading>}
       {gp !== 0 && (
         <span style={{ display: "flex", alignItems: "center", gap: 8, fontSize: size, fontWeight: 600 }}>
           <Coins size={18} color="var(--amber)" aria-hidden style={{ flexShrink: 0 }} />
@@ -995,6 +1225,12 @@ function Paid({ outcome, big, practice }: { outcome: QuestOutcome; big?: boolean
           <span>{help === "numbers" ? name : `You got ${name}`}</span>
         </span>
       ))}
+      {shown && (
+        <span style={{ display: "flex", alignItems: "center", gap: 8, fontSize: size, fontWeight: 600, overflowWrap: "anywhere" }}>
+          <Gift size={18} color="var(--teal-text)" aria-hidden style={{ flexShrink: 0 }} />
+          <span>{help === "numbers" ? shown : `You got ${shown}`}</span>
+        </span>
+      )}
       {damage > 0 && (
         <span style={{ display: "flex", alignItems: "center", gap: 8, fontSize: size, fontWeight: 600 }}>
           <HeartCrack size={18} color="var(--danger-text)" aria-hidden style={{ flexShrink: 0 }} />

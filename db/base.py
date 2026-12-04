@@ -256,6 +256,8 @@ def patch_duckdb_schema() -> None:
         "ALTER TABLE player_characters ADD COLUMN IF NOT EXISTS claimed_at TIMESTAMPTZ",
         # 0068 — Plan 142: practice runs
         "ALTER TABLE side_quest_runs ADD COLUMN IF NOT EXISTS practice BOOLEAN DEFAULT FALSE",
+        # 0069 — Plan 144: a quest's look (campfire)
+        "ALTER TABLE side_quests ADD COLUMN IF NOT EXISTS ambience VARCHAR(20)",
         # 0035 — 2024 PHB recovery numbers (Paladin CD 2 uses; the
         # regain-one-on-short-rest pattern for CD + Second Wind).
         # seed_catalog() only fires on an empty table, so already-seeded

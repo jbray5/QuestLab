@@ -152,6 +152,7 @@ def _read(db: Session, quest: SideQuest) -> SideQuestRead:
         teaser=quest.teaser,
         steps=steps,
         start_step=quest.start_step,
+        ambience=quest.ambience,
         status=quest.status,
         created_at=quest.created_at,
         updated_at=quest.updated_at,
@@ -221,6 +222,7 @@ def create_quest(
         teaser=payload.teaser,
         steps=_dump_steps(payload.steps),
         start_step=payload.start_step or (payload.steps[0].id if payload.steps else None),
+        ambience=payload.ambience,
     )
     return _read(db, SideQuestRepo.save(db, quest))
 
@@ -277,6 +279,8 @@ def update_quest(
         quest.title = patch["title"]
     if "teaser" in patch:
         quest.teaser = patch["teaser"]
+    if "ambience" in patch:
+        quest.ambience = patch["ambience"]
     moved = structure_of(new_steps, new_start) != structure_of(_steps(quest), quest.start_step)
     quest.steps = _dump_steps(new_steps)
     quest.start_step = new_start
@@ -926,6 +930,9 @@ def _arrive(
     Only ever called by whoever won the claim, so it runs once per step per run.
     """
     pc = _pc(db, run.character_id)
+    if step.shown_reward:
+        # Plan 145: listed with the rewards, granted nowhere.
+        entry["shown"] = step.shown_reward
     if run.practice:
         _would_pay(db, step, entry, rng or random.SystemRandom())
     else:
@@ -1066,10 +1073,11 @@ def _step_view(
     no_roll = step.kind == "check" and pc.id in step.no_roll
     bonuses = compute_skill_bonuses(pc) if step.kind == "check" else {}
     taken = taken or {}
+    words = _words(step, pc.id)
     return QuestStepView(
         id=step.id,
         kind=step.kind,
-        text=_words(step, pc.id),
+        text=words,
         image_url=step.image_url,
         options=[
             QuestOptionView(index=i, label=o.label, taken_by=taken.get(i, []))
@@ -1083,6 +1091,9 @@ def _step_view(
             else []
         ),
         no_roll=no_roll,
+        shout=step.shout_in(words),
+        dice_3d=step.kind == "check" and step.dice_3d and not no_roll,
+        reward_card=step.reward_card,
     )
 
 
@@ -1124,6 +1135,7 @@ def _outcome(entry: dict[str, Any]) -> QuestOutcome:
         skill=entry.get("skill"),
         gp=entry.get("gp") or 0,
         items=entry.get("items") or [],
+        shown=entry.get("shown"),
         damage=entry.get("damage") or 0,
         no_roll=bool(entry.get("auto")),
     )
@@ -1182,4 +1194,5 @@ def _view(db: Session, run: SideQuestRun, quest: SideQuest) -> QuestRunView:
         history=_history(run, by_id),
         recap=run.recap,
         practice=bool(run.practice),
+        ambience=quest.ambience,
     )

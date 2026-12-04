@@ -38,10 +38,15 @@ MAX_RECAP = 1500
 MAX_GP_GAIN = 10000
 MAX_GP_COST = 1000
 MAX_TEXT_FOR = 12
+MAX_SHOUT = 400
+# Plan 145: a reward that's shown but grants nothing.
+MAX_SHOWN = 120
 # Plan 141: a step's damage. Dice ("1d4", "2d6+1") or a flat number ("3").
 DAMAGE_RE = re.compile(r"^(?:(\d{1,2})d(4|6|8|10|12|20)([+-]\d{1,2})?|(\d{1,2}))$")
 
 StepKind = Literal["read", "choice", "check", "reply", "end"]
+# Plan 144: a quest-wide look behind every step.
+Ambience = Literal["campfire"]
 StepId = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
 QuestTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 OptionLabel = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
@@ -109,6 +114,16 @@ class QuestStep(BaseModel):
 
     Plan 143: ``no_roll`` (check steps only) lists characters who pass without rolling, like a
     dragonborn lighting a fire. A ruling about a character, so it can change after sending too.
+
+    Plan 144, how the step looks (so all three can change after sending):
+    - ``shout``: one paragraph of ``text``. It gets its own beat on the phone: the words before
+      it, a tap, then the line alone and big with a single shake, then the rest.
+    - ``dice_3d`` (check steps only): the roll lands on the 3D die the table uses.
+    - ``reward_card``: the picture and what the step pays come after the words, as a card. The
+      picture is only ever sent with this step, so nobody on another path can find it.
+
+    Plan 145: ``shown_reward`` is a label the phone lists with the step's rewards. It grants
+    nothing: no item, nothing on the sheet. Words, so it can change after sending.
     """
 
     id: StepId
@@ -127,6 +142,24 @@ class QuestStep(BaseModel):
     damage: Optional[str] = None
     text_for: dict[uuid.UUID, str] = PField(default_factory=dict)
     no_roll: list[uuid.UUID] = PField(default_factory=list)
+    shout: Optional[str] = PField(default=None, max_length=MAX_SHOUT)
+    dice_3d: bool = False
+    reward_card: bool = False
+    shown_reward: Optional[str] = PField(default=None, max_length=MAX_SHOWN)
+
+    @field_validator("shout", "shown_reward")
+    @classmethod
+    def _trimmed(cls, value: Optional[str]) -> Optional[str]:
+        """Trimmed; empty means none."""
+        text = (value or "").strip()
+        return text or None
+
+    def shout_in(self, words: str) -> Optional[str]:
+        """``shout`` if it's one of the paragraphs of ``words``, else None."""
+        if not self.shout:
+            return None
+        paragraphs = {p.strip() for p in re.split(r"\n\s*\n", words)}
+        return self.shout if self.shout in paragraphs else None
 
     @field_validator("no_roll")
     @classmethod
@@ -142,6 +175,7 @@ class QuestStep(BaseModel):
         """Only a check has a roll to skip."""
         if self.kind != "check":
             self.no_roll = []
+            self.dice_3d = False
         return self
 
     @field_validator("damage", mode="before")
@@ -227,8 +261,11 @@ def _step_problems(step: QuestStep, label: str, known: set[str]) -> list[str]:
             problems.append(f"{label} is a check, so it needs a DC.")
         if not step.pass_next or not step.fail_next:
             problems.append(f"{label} has to say where a pass and a fail go.")
-    if step.kind == "end" and not step.text.strip() and not step.gp and not step.item_ids:
+    rewards = step.gp or step.item_ids or step.shown_reward
+    if step.kind == "end" and not step.text.strip() and not rewards:
         problems.append(f"{label} is an ending with no text or reward.")
+    if step.shout and step.shout_in(step.text) is None:
+        problems.append(f"{label}'s big line has to match one of its paragraphs exactly.")
     for link in step.links():
         if link not in known:
             problems.append(f"{label} points at a step that doesn't exist.")
@@ -351,6 +388,8 @@ class SideQuest(SQLModel, table=True):
     created_at: datetime = Field(default_factory=_now, sa_column=_ts_column())
     updated_at: datetime = Field(default_factory=_now, sa_column=_ts_column())
     sent_at: Optional[datetime] = Field(default=None, sa_column=_ts_column(nullable=True))
+    # Plan 144: a look behind every step ("campfire"), or none. Can change after sending.
+    ambience: Optional[str] = Field(default=None, max_length=20)
 
 
 class SideQuestRun(SQLModel, table=True):
@@ -408,15 +447,20 @@ class SideQuestCreate(_QuestChecks):
     teaser: str = PField(default="", max_length=200)
     steps: list[QuestStep] = PField(default_factory=list, max_length=MAX_STEPS)
     start_step: Optional[StepId] = None
+    ambience: Optional[Ambience] = None
 
 
 class SideQuestUpdate(_QuestChecks):
-    """A partial change to a side quest. Once it's sent, only words and pictures may change."""
+    """A partial change to a side quest. Once it's sent, only words and pictures may change.
+
+    ``ambience`` may be null, which turns the look off.
+    """
 
     title: Optional[QuestTitle] = None
     teaser: Optional[str] = PField(default=None, max_length=200)
     steps: Optional[list[QuestStep]] = PField(default=None, max_length=MAX_STEPS)
     start_step: Optional[StepId] = None
+    ambience: Optional[Ambience] = None
 
     @field_validator("title", "teaser", "steps", mode="before")
     @classmethod
@@ -448,6 +492,7 @@ class SideQuestRead(BaseModel):
     teaser: str = ""
     steps: list[QuestStep] = PField(default_factory=list)
     start_step: Optional[str] = None
+    ambience: Optional[str] = None
     status: str = "draft"
     created_at: datetime
     updated_at: datetime
@@ -478,6 +523,8 @@ class QuestLogEntry(BaseModel):
     # when it empties a purse.
     gp: Optional[float] = None
     items: list[str] = PField(default_factory=list)
+    # Plan 145: the step's shown reward, as it read when they got there. Nothing was granted.
+    shown: Optional[str] = None
     # Plan 141: HP it actually took (temp HP included), after the floor at 1 HP.
     damage: Optional[int] = None
     # Plan 143: a check passed without a roll (the DM's "No roll for").
@@ -578,6 +625,11 @@ class QuestStepView(BaseModel):
     party_sees_pick: bool = False
     # Plan 143: a check this character passes without rolling (``skills`` is then empty).
     no_roll: bool = False
+    # Plan 144: the paragraph to show big (only if it's in the words this phone got), the 3D die,
+    # and the picture and rewards as a card after the words.
+    shout: Optional[str] = None
+    dice_3d: bool = False
+    reward_card: bool = False
 
 
 class QuestOutcome(BaseModel):
@@ -591,6 +643,8 @@ class QuestOutcome(BaseModel):
     skill: Optional[str] = None
     gp: float = 0
     items: list[str] = PField(default_factory=list)
+    # Plan 145: a reward that's shown with the others but grants nothing.
+    shown: Optional[str] = None
     damage: int = 0
     # Plan 143: the check was passed without a roll.
     no_roll: bool = False
@@ -628,6 +682,8 @@ class QuestRunView(BaseModel):
     recap: Optional[str] = None
     # Plan 142: nothing is paid or taken, and the party can't see it.
     practice: bool = False
+    # Plan 144: the quest's look behind every step, or none.
+    ambience: Optional[str] = None
 
 
 class QuestRecapShare(BaseModel):

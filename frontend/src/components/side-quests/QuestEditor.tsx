@@ -261,7 +261,10 @@ export default function QuestEditor({
     mutationFn: (snapshot: QuestDraft) => {
       const input = draftToInput(snapshot, sent);
       if (!quest) return sideQuestsApi.create(campaignId, input);
-      if (sent) return sideQuestsApi.update(quest.id, { title: input.title, teaser: input.teaser, steps: input.steps });
+      if (sent) {
+        const { title, teaser, steps, ambience } = input;
+        return sideQuestsApi.update(quest.id, { title, teaser, steps, ambience });
+      }
       return sideQuestsApi.update(quest.id, input);
     },
     onSuccess: (saved, snapshot) => {
@@ -467,6 +470,20 @@ export default function QuestEditor({
               />
               <p style={HINT}>Shown on the player&rsquo;s phone before they open it.</p>
             </div>
+            {/* Plan 144. A look, so it stays open after the quest goes out. */}
+            <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: "0.75rem", cursor: "pointer", fontWeight: 400 }}>
+              <input
+                type="checkbox"
+                checked={draft.ambience === "campfire"}
+                onChange={(e) => setDraft({ ...draft, ambience: e.target.checked ? "campfire" : null })}
+                style={{ width: 20, height: 20, flex: "none" }}
+              />
+              Campfire glow
+            </label>
+            <p style={{ ...HINT, margin: 0 }}>
+              A slow ember light behind every step. It dims and holds while they write a reply. You can change it after
+              it&rsquo;s sent.
+            </p>
           </section>
 
           {draft.steps.map((step, index) => (

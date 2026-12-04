@@ -8,7 +8,9 @@ import {
   allLinksSame,
   blankOption,
   questImageSrc,
+  looksOn,
   rewardSummary,
+  shoutMatches,
   stepName,
 } from "../../lib/sideQuests";
 import ImageUpload from "../ImageUpload";
@@ -253,6 +255,76 @@ function NoRollFor({
   );
 }
 
+/** Plan 144 — how this step looks on the phone. All of it can change after the quest is sent. */
+function LookPanel({ step, onChange }: { step: QuestStep; onChange: (patch: Partial<QuestStep>) => void }) {
+  const shoutId = useId();
+  const box: React.CSSProperties = { display: "flex", gap: 8, alignItems: "center", cursor: "pointer", fontWeight: 400, margin: 0 };
+  return (
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: "0.75rem",
+        padding: "0.75rem",
+        background: "var(--surface2)",
+        border: "1px solid var(--border)",
+        borderRadius: 8,
+      }}
+    >
+      <div>
+        <label htmlFor={shoutId}>Big line</label>
+        <input
+          id={shoutId}
+          type="text"
+          className="story"
+          maxLength={QUEST_LIMITS.shout}
+          value={step.shout ?? ""}
+          onChange={(e) => onChange({ shout: e.target.value || null })}
+        />
+        <p style={HINT}>
+          Copy one paragraph of the text here, exactly. It gets its own beat: their phone shows the words before it,
+          then after a tap, this line alone and bigger, with one short shake, then the rest.
+        </p>
+        {!shoutMatches(step.text, step.shout) && (
+          <p style={{ ...HINT, color: "var(--amber-text)" }}>That doesn&rsquo;t match a paragraph of the text yet.</p>
+        )}
+      </div>
+      {step.kind === "check" && (
+        <div>
+          <label style={box}>
+            <input
+              type="checkbox"
+              checked={!!step.dice_3d}
+              onChange={(e) => onChange({ dice_3d: e.target.checked })}
+              style={{ width: 20, height: 20, flex: "none" }}
+            />
+            3D die
+          </label>
+          <p style={HINT}>The roll lands on the same die the TV uses.</p>
+        </div>
+      )}
+      <div>
+        <label style={box}>
+          <input
+            type="checkbox"
+            checked={!!step.reward_card}
+            onChange={(e) => onChange({ reward_card: e.target.checked })}
+            style={{ width: 20, height: 20, flex: "none" }}
+          />
+          Reward card
+        </label>
+        <p style={HINT}>
+          The picture and what this step gives come after the words, on a card that rises in. The picture only loads
+          when they get here. With no picture yet, the card shows plain parchment.
+        </p>
+      </div>
+      <p style={{ ...HINT, margin: 0 }}>
+        Phones set to reduce motion get still versions. You can change all of this after it&rsquo;s sent.
+      </p>
+    </div>
+  );
+}
+
 export default function StepCard({
   step,
   index,
@@ -291,6 +363,8 @@ export default function StepCard({
   const [showRewards, setShowRewards] = useState(false);
   const ownWords = Object.keys(step.text_for ?? {}).length;
   const [showWords, setShowWords] = useState(false);
+  const looks = looksOn(step);
+  const [showLook, setShowLook] = useState(false);
   const kind = STEP_KINDS.find((k) => k.kind === step.kind) ?? STEP_KINDS[0];
   const name = stepName(index);
   const rewards = rewardSummary(step);
@@ -547,6 +621,20 @@ export default function StepCard({
               </span>
             )}
           </button>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            aria-expanded={showLook}
+            onClick={() => setShowLook((open) => !open)}
+          >
+            {showLook ? <ChevronDown size={16} aria-hidden /> : <ChevronRight size={16} aria-hidden />}
+            How it looks
+            {looks > 0 && (
+              <span className="num" style={{ color: "var(--accent-text)" }}>
+                {looks}
+              </span>
+            )}
+          </button>
         </div>
 
         {(step.image_url || showPicture) && (
@@ -576,6 +664,7 @@ export default function StepCard({
 
         {showRewards && <RewardsPanel step={step} locked={locked} onChange={onChange} />}
         {showWords && <WordsFor step={step} roster={roster} onChange={onChange} />}
+        {showLook && <LookPanel step={step} onChange={onChange} />}
       </div>
     </section>
   );
