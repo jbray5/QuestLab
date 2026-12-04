@@ -1,5 +1,11 @@
 streamlit>=1.37
 fastapi>=0.111
+# Upper bound only. FastAPI (0.150+) requires opentelemetry-api and calls
+# opentelemetry._logs.get_logger() with arguments that 1.46.0 (2026-12-04) no
+# longer takes, so on a fresh resolve every request fails with a TypeError:
+# 276 tests in CI, and Render's /api/health check, so the deploy never went live.
+# Drop the cap once a FastAPI release works with 1.46. TD-OTEL in docs/QUALITY.md.
+opentelemetry-api>=1.44,<1.46
 uvicorn[standard]>=0.30
 python-multipart>=0.0.9
 sqlmodel>=0.0.19
