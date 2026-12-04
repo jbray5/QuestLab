@@ -930,6 +930,9 @@ def _arrive(
     Only ever called by whoever won the claim, so it runs once per step per run.
     """
     pc = _pc(db, run.character_id)
+    if step.shown_reward:
+        # Plan 145: listed with the rewards, granted nowhere.
+        entry["shown"] = step.shown_reward
     if run.practice:
         _would_pay(db, step, entry, rng or random.SystemRandom())
     else:
@@ -1132,6 +1135,7 @@ def _outcome(entry: dict[str, Any]) -> QuestOutcome:
         skill=entry.get("skill"),
         gp=entry.get("gp") or 0,
         items=entry.get("items") or [],
+        shown=entry.get("shown"),
         damage=entry.get("damage") or 0,
         no_roll=bool(entry.get("auto")),
     )

@@ -46,6 +46,8 @@ export interface QuestStep {
   dice_3d: boolean;
   /** Plan 144 — the picture and what the step pays come after the words, as a card. */
   reward_card: boolean;
+  /** Plan 145 — listed with the rewards when the step is reached. Grants nothing. */
+  shown_reward: string | null;
 }
 
 /** Plan 144 — a look behind every step of a quest. */
@@ -101,6 +103,8 @@ export interface QuestLogEntry {
   reply: string | null;
   gp: number | null;
   items: string[];
+  /** Plan 145 — the shown reward they got here. Nothing was granted. */
+  shown?: string | null;
   /** Plan 141 — HP it actually took. */
   damage?: number | null;
   /** Plan 143 — a check passed without a roll. */
@@ -202,6 +206,8 @@ export interface QuestOutcome {
   skill: string | null;
   gp: number;
   items: string[];
+  /** Plan 145 — a reward that's shown with the others but grants nothing. */
+  shown?: string | null;
   /** Plan 141 — HP it took. */
   damage: number;
   /** Plan 143 — passed without a roll. */

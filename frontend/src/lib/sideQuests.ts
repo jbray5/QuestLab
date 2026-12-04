@@ -37,6 +37,7 @@ export const QUEST_LIMITS = {
   dcMin: 1,
   dcMax: 30,
   shout: 400,
+  shown: 120,
   ping: 2000,
 } as const;
 
@@ -121,6 +122,7 @@ export function blankStep(kind: StepKind): QuestStep {
     shout: null,
     dice_3d: false,
     reward_card: false,
+    shown_reward: null,
   };
 }
 
@@ -223,6 +225,7 @@ function cleanStep(step: QuestStep): QuestStep {
     shout: step.shout?.trim() || null,
     dice_3d: step.kind === "check" && !!step.dice_3d,
     reward_card: !!step.reward_card,
+    shown_reward: step.shown_reward?.trim() || null,
   };
   if (step.kind === "read" || step.kind === "reply") clean.next = step.next;
   if (step.kind === "choice") {
@@ -334,6 +337,7 @@ export function rewardSummary(step: QuestStep): string {
   const bits: string[] = [];
   if (step.gp) bits.push(formatGp(step.gp));
   if (step.item_ids.length) bits.push(step.item_ids.length === 1 ? "1 item" : `${step.item_ids.length} items`);
+  if (step.shown_reward?.trim()) bits.push("1 to show");
   if (step.damage) bits.push(`${step.damage} damage`);
   return bits.join(", ");
 }
@@ -374,6 +378,7 @@ export function logRewards(entry: QuestLogEntry): string[] {
   return [
     ...(entry.gp ? [formatGp(entry.gp)] : []),
     ...entry.items.map((name) => `Got: ${name}`),
+    ...(entry.shown ? [`Got: ${entry.shown}`] : []),
     ...(entry.damage ? [`Took ${entry.damage} damage`] : []),
   ];
 }

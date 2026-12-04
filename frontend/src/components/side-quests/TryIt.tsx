@@ -58,8 +58,8 @@ function Stop({ children }: { children: ReactNode }) {
 }
 
 /** What arriving here would pay, in the phone's words. */
-function WouldPay({ gp, items, damage }: { gp: number; items: string[]; damage?: string | null }) {
-  if (!gp && !items.length && !damage) return null;
+function WouldPay({ gp, items, shown, damage }: { gp: number; items: string[]; shown?: string | null; damage?: string | null }) {
+  if (!gp && !items.length && !shown && !damage) return null;
   return (
     <div
       style={{
@@ -83,6 +83,7 @@ function WouldPay({ gp, items, damage }: { gp: number; items: string[]; damage?:
       {items.map((name, i) => (
         <span key={i}>You got {name}</span>
       ))}
+      {shown && <span>You got {shown}</span>}
       {damage && <span>You take {damage} damage (never below 1 HP)</span>}
       <span style={{ fontSize: 13, fontWeight: 400, color: "var(--text2)" }}>(Not really paid: this is a preview.)</span>
     </div>
@@ -282,14 +283,14 @@ export default function TryIt({
 
         {step && (
           <>
-            {step.kind !== "end" && <WouldPay gp={step.gp} items={itemNames} damage={step.damage} />}
+            {step.kind !== "end" && <WouldPay gp={step.gp} items={itemNames} shown={step.shown_reward} damage={step.damage} />}
 
             <StepWords step={step} index={index} words={(readAs && step.text_for?.[readAs]) || step.text} />
             {Object.keys(step.text_for ?? {}).length > 0 && !(readAs && step.text_for?.[readAs]) && (
               <p style={{ ...HINT, margin: 0 }}>Some characters see their own words here instead.</p>
             )}
 
-            {step.kind === "end" && <WouldPay gp={step.gp} items={itemNames} damage={step.damage} />}
+            {step.kind === "end" && <WouldPay gp={step.gp} items={itemNames} shown={step.shown_reward} damage={step.damage} />}
 
             {stopped ? (
               <Stop>{stopped}</Stop>

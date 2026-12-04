@@ -12,7 +12,7 @@
  */
 import { Component, Suspense, lazy, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Backpack, ChevronDown, ChevronLeft, ChevronRight, Coins, Dices, HeartCrack, Scroll, Vibrate } from "lucide-react";
+import { Backpack, ChevronDown, ChevronLeft, ChevronRight, Coins, Dices, Gift, HeartCrack, Scroll, Vibrate } from "lucide-react";
 
 import {
   playQuestsApi,
@@ -786,22 +786,20 @@ function ShoutBeat({ line, after, runId, stepId }: { line: string; after: string
 
 /**
  * Plan 144 — the step's picture and what arriving paid, on a card that rises in after the words.
- * The picture is only in this step's payload, so it loads here and nowhere else. With no picture
- * (or one that won't load) the card shows plain parchment.
+ * The picture is only in this step's payload, so it loads here and nowhere else. One that won't
+ * load shows plain parchment; a step with no picture (Plan 145) gets a card of just the rewards.
  */
 function RewardCard({ url, caption, outcome, practice }: { url: string | null; caption: string; outcome: QuestOutcome | null; practice: boolean }) {
   const [broken, setBroken] = useState(false);
   const gp = outcome?.gp ?? 0;
   const items = outcome?.items ?? [];
+  const shown = outcome?.shown ?? null;
   const damage = outcome?.damage ?? 0;
   const src = url && !broken ? questImageSrc(url) : null;
   return (
     <section className="qsq-reward" aria-label="What you got">
-      {src ? (
-        <img src={src} {...zoomable(src, caption)} alt="A picture from your DM. Tap to enlarge." className="qsq-reward-art" onError={() => setBroken(true)} />
-      ) : (
-        <div aria-hidden className="qsq-reward-art qsq-parchment" />
-      )}
+      {src && <img src={src} {...zoomable(src, caption)} alt="A picture from your DM. Tap to enlarge." className="qsq-reward-art" onError={() => setBroken(true)} />}
+      {url && broken && <div aria-hidden className="qsq-reward-art qsq-parchment" />}
       {gp !== 0 && (
         <div className="qsq-reward-row">
           {gp > 0 ? (
@@ -818,6 +816,12 @@ function RewardCard({ url, caption, outcome, practice }: { url: string | null; c
           <span>{name}</span>
         </div>
       ))}
+      {shown && (
+        <div className="qsq-reward-row">
+          <Gift size={18} color="var(--teal-text)" aria-hidden style={{ flexShrink: 0 }} />
+          <span>{shown}</span>
+        </div>
+      )}
       {damage > 0 && (
         <div className="qsq-reward-row">
           <HeartCrack size={18} color="var(--danger-text)" aria-hidden style={{ flexShrink: 0 }} />
@@ -1201,14 +1205,14 @@ function GoldLine({ gp, terse }: { gp: number; terse: boolean }) {
 function Paid({ outcome, big, practice }: { outcome: QuestOutcome; big?: boolean; practice?: boolean }) {
   const { help } = usePlayer();
   const { gp, items } = outcome;
+  const shown = outcome.shown ?? null;
   const damage = outcome.damage ?? 0;
-  if (!gp && items.length === 0 && !damage) return null;
+  const got = items.length > 0 || !!shown;
+  if (!gp && !got && !damage) return null;
   const size = big ? 17 : 15;
   return (
     <Panel tone="tip" style={{ gap: 6, padding: big ? "14px" : "8px 12px" }}>
-      {big && (
-        <Heading>{!gp && !items.length ? "What it cost you" : gp < 0 && !items.length ? "What you paid" : "What you got"}</Heading>
-      )}
+      {big && <Heading>{!gp && !got ? "What it cost you" : gp < 0 && !got ? "What you paid" : "What you got"}</Heading>}
       {gp !== 0 && (
         <span style={{ display: "flex", alignItems: "center", gap: 8, fontSize: size, fontWeight: 600 }}>
           <Coins size={18} color="var(--amber)" aria-hidden style={{ flexShrink: 0 }} />
@@ -1221,6 +1225,12 @@ function Paid({ outcome, big, practice }: { outcome: QuestOutcome; big?: boolean
           <span>{help === "numbers" ? name : `You got ${name}`}</span>
         </span>
       ))}
+      {shown && (
+        <span style={{ display: "flex", alignItems: "center", gap: 8, fontSize: size, fontWeight: 600, overflowWrap: "anywhere" }}>
+          <Gift size={18} color="var(--teal-text)" aria-hidden style={{ flexShrink: 0 }} />
+          <span>{help === "numbers" ? shown : `You got ${shown}`}</span>
+        </span>
+      )}
       {damage > 0 && (
         <span style={{ display: "flex", alignItems: "center", gap: 8, fontSize: size, fontWeight: 600 }}>
           <HeartCrack size={18} color="var(--danger-text)" aria-hidden style={{ flexShrink: 0 }} />
