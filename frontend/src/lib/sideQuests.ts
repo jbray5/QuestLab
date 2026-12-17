@@ -64,7 +64,7 @@ export const STEP_KINDS: readonly { kind: StepKind; name: string; hint: string; 
   {
     kind: "check",
     name: "A skill check",
-    hint: "The player picks a skill and rolls. A pass and a fail can go different ways.",
+    hint: "The player picks a skill or an ability and rolls. A pass and a fail can go different ways.",
     placeholder: "What the player reads before rolling. You can leave this empty.",
   },
   {
@@ -123,6 +123,7 @@ export function blankStep(kind: StepKind): QuestStep {
     dice_3d: false,
     reward_card: false,
     shown_reward: null,
+    italics: [],
   };
 }
 
@@ -226,6 +227,7 @@ function cleanStep(step: QuestStep): QuestStep {
     dice_3d: step.kind === "check" && !!step.dice_3d,
     reward_card: !!step.reward_card,
     shown_reward: step.shown_reward?.trim() || null,
+    italics: paragraphsOf(step.text).filter((p) => step.italics?.includes(p)),
   };
   if (step.kind === "read" || step.kind === "reply") clean.next = step.next;
   if (step.kind === "choice") {
@@ -262,15 +264,33 @@ export function draftToInput(draft: QuestDraft, sent: boolean): SideQuestInput {
   };
 }
 
+/** A step's paragraphs, trimmed, each once. A blank line separates them, as on the server. */
+export function paragraphsOf(text: string): string[] {
+  return [...new Set(text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean))];
+}
+
 /** Plan 144 — whether `shout` is one of the paragraphs of `text`, as the server checks it. */
 export function shoutMatches(text: string, shout: string | null): boolean {
   const line = shout?.trim();
-  return !line || text.split(/\n\s*\n/).some((p) => p.trim() === line);
+  return !line || paragraphsOf(text).includes(line);
+}
+
+/** Plan 146 — the italic paragraphs after an edit to the text: changing one's words keeps it italic. */
+export function carryItalics(before: string, after: string, italics: string[] | undefined): string[] {
+  if (!italics?.length) return [];
+  const was = paragraphsOf(before);
+  const now = paragraphsOf(after);
+  return was.length === now.length ? now.filter((_, i) => italics.includes(was[i])) : now.filter((p) => italics.includes(p));
 }
 
 /** Plan 144 — how many of a step's looks are on, for the editor's button. */
 export function looksOn(step: QuestStep): number {
-  return [!!step.shout?.trim(), step.kind === "check" && !!step.dice_3d, !!step.reward_card].filter(Boolean).length;
+  return [
+    !!step.shout?.trim(),
+    step.kind === "check" && !!step.dice_3d,
+    !!step.reward_card,
+    !!step.italics?.length,
+  ].filter(Boolean).length;
 }
 
 /** What only the form can tell: things the server can't see or would refuse outright. */

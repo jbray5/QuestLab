@@ -7,20 +7,25 @@ import {
   STEP_KINDS,
   allLinksSame,
   blankOption,
+  carryItalics,
   questImageSrc,
   looksOn,
+  paragraphsOf,
   rewardSummary,
   shoutMatches,
   stepName,
 } from "../../lib/sideQuests";
 import ImageUpload from "../ImageUpload";
-import { ERR, HINT, SKILL_LIST, andList } from "../homebrew/options";
+import { ABILITY_LIST, ERR, HINT, SKILL_LIST, andList } from "../homebrew/options";
 import { IntInput, LinkSelect } from "./fields";
 import RewardsPanel from "./RewardsPanel";
 
 const ICON_BUTTON: React.CSSProperties = { padding: "0.25rem 0.5rem", minHeight: 34, flexShrink: 0 };
 
-/** The skills a check accepts: chips to remove, and a select to add (18 chips would fill a phone). */
+/**
+ * What a check lets them roll: chips to remove, and a select to add (18 chips would fill a phone).
+ * Plan 147: skills, or a plain ability.
+ */
 function SkillPicker({
   skills,
   locked,
@@ -34,7 +39,7 @@ function SkillPicker({
   const full = skills.length >= QUEST_LIMITS.skills;
   return (
     <div>
-      <label htmlFor={id}>Skills they can use</label>
+      <label htmlFor={id}>What they can roll</label>
       {skills.length > 0 && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem", marginBottom: "0.4rem" }}>
           {skills.map((skill) => (
@@ -60,15 +65,24 @@ function SkillPicker({
           style={{ width: "100%", maxWidth: 320 }}
           onChange={(e) => e.target.value && onChange([...skills, e.target.value])}
         >
-          <option value="">{skills.length ? "Add another skill" : "Pick a skill"}</option>
-          {SKILL_LIST.filter((s) => !skills.includes(s)).map((s) => (
-            <option key={s} value={s}>
-              {s}
-            </option>
-          ))}
+          <option value="">{skills.length ? "Add another" : "Pick a skill or an ability"}</option>
+          <optgroup label="Skills">
+            {SKILL_LIST.filter((s) => !skills.includes(s)).map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="Abilities">
+            {ABILITY_LIST.filter(([, name]) => !skills.includes(name)).map(([, name]) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </optgroup>
         </select>
       )}
-      <p style={HINT}>The player picks which one and rolls with their own bonus. Up to three.</p>
+      <p style={HINT}>The player picks which one and rolls with their own bonus. Up to three. An ability adds only its modifier.</p>
     </div>
   );
 }
@@ -258,6 +272,10 @@ function NoRollFor({
 /** Plan 144 — how this step looks on the phone. All of it can change after the quest is sent. */
 function LookPanel({ step, onChange }: { step: QuestStep; onChange: (patch: Partial<QuestStep>) => void }) {
   const shoutId = useId();
+  const paragraphs = paragraphsOf(step.text);
+  const italics = step.italics ?? [];
+  const setItalic = (p: string, on: boolean) =>
+    onChange({ italics: paragraphs.filter((q) => (q === p ? on : italics.includes(q))) });
   const box: React.CSSProperties = { display: "flex", gap: 8, alignItems: "center", cursor: "pointer", fontWeight: 400, margin: 0 };
   return (
     <div
@@ -289,6 +307,36 @@ function LookPanel({ step, onChange }: { step: QuestStep; onChange: (patch: Part
           <p style={{ ...HINT, color: "var(--amber-text)" }}>That doesn&rsquo;t match a paragraph of the text yet.</p>
         )}
       </div>
+      {paragraphs.length > 0 && (
+        <fieldset style={{ border: "none", margin: 0, padding: 0, minWidth: 0 }}>
+          <legend style={{ padding: 0, marginBottom: "0.35rem", fontSize: "0.875rem", fontWeight: 500 }}>In italics</legend>
+          <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
+            {paragraphs.map((p) => (
+              <label key={p} style={{ ...box, minHeight: 32, minWidth: 0 }}>
+                <input
+                  type="checkbox"
+                  checked={italics.includes(p)}
+                  onChange={(e) => setItalic(p, e.target.checked)}
+                  style={{ width: 20, height: 20, flex: "none" }}
+                />
+                <span
+                  className="story"
+                  style={{
+                    fontStyle: italics.includes(p) ? "italic" : undefined,
+                    minWidth: 0,
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {p}
+                </span>
+              </label>
+            ))}
+          </div>
+          <p style={HINT}>Tick the paragraphs that are handwriting, a letter, or anything else set apart.</p>
+        </fieldset>
+      )}
       {step.kind === "check" && (
         <div>
           <label style={box}>
@@ -464,7 +512,9 @@ export default function StepCard({
             placeholder={kind.placeholder}
             value={step.text}
             style={{ width: "100%", fontSize: "1.05rem", scrollMarginBottom: "7rem" }}
-            onChange={(e) => onChange({ text: e.target.value })}
+            onChange={(e) =>
+              onChange({ text: e.target.value, italics: carryItalics(step.text, e.target.value, step.italics) })
+            }
           />
           {step.text.length > QUEST_LIMITS.text - 400 && (
             <p style={HINT}>

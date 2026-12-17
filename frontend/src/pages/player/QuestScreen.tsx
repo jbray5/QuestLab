@@ -22,6 +22,7 @@ import {
   type QuestOutcome,
   type QuestRunView,
 } from "../../api/sideQuests";
+import { ShownReward, Words } from "../../components/side-quests/Words";
 import { usePlayerPrefs } from "../../stores/usePlayerPrefs";
 import { formatDay } from "../../lib/dates";
 import { zoomable } from "../../lib/lightbox";
@@ -43,8 +44,8 @@ import {
   type MotionState,
 } from "../../lib/sideQuestPhone";
 import { usePlayer } from "./playerContext";
-import { skillSpec } from "./rolls";
-import { fmt } from "./rules";
+import { questCheckSpec } from "./rolls";
+import { ABILITIES, fmt } from "./rules";
 import { Heading, Panel } from "./ui";
 
 const HOLD_MS = 800;
@@ -695,15 +696,15 @@ function StepBody(props: StepProps) {
       )}
       {step.text && !parts && (
         <Panel tone="story" style={{ padding: 16 }}>
-          <p className="story" style={dmWords}>{step.text}</p>
+          <p className="story" style={dmWords}><Words text={step.text} italics={step.italics} /></p>
         </Panel>
       )}
       {parts && leading && (
         <Panel tone="story" style={{ padding: 16 }}>
-          <p className="story" style={dmWords}>{parts.before}</p>
+          <p className="story" style={dmWords}><Words text={parts.before} italics={step.italics} /></p>
         </Panel>
       )}
-      {parts && !leading && <ShoutBeat line={parts.line} after={parts.after} runId={view.run_id} stepId={step.id} />}
+      {parts && !leading && <ShoutBeat line={parts.line} after={parts.after} italics={step.italics} runId={view.run_id} stepId={step.id} />}
       {leading ? (
         <button type="button" className="btn btn-primary" onClick={toLine} style={{ minHeight: 54, fontSize: 17, borderRadius: 12 }}>
           Continue
@@ -741,7 +742,7 @@ function shoutParts(text: string, shout: string | null): { before: string; line:
  * one short shake and the phone one short buzz, once per playthrough. Reduced motion keeps the big
  * words and skips the rest.
  */
-function ShoutBeat({ line, after, runId, stepId }: { line: string; after: string; runId: string; stepId: string }) {
+function ShoutBeat({ line, after, italics, runId, stepId }: { line: string; after: string; italics?: string[]; runId: string; stepId: string }) {
   const ref = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     const el = ref.current;
@@ -773,11 +774,11 @@ function ShoutBeat({ line, after, runId, stepId }: { line: string; after: string
   return (
     <>
       <div className="qsq-beat">
-        <p ref={ref} className="story qsq-shout">{line}</p>
+        <p ref={ref} className="story qsq-shout"><Words text={line} italics={italics} /></p>
       </div>
       {after && (
         <Panel tone="story" style={{ padding: 16 }}>
-          <p className="story" style={dmWords}>{after}</p>
+          <p className="story" style={dmWords}><Words text={after} italics={italics} /></p>
         </Panel>
       )}
     </>
@@ -819,7 +820,7 @@ function RewardCard({ url, caption, outcome, practice }: { url: string | null; c
       {shown && (
         <div className="qsq-reward-row">
           <Gift size={18} color="var(--teal-text)" aria-hidden style={{ flexShrink: 0 }} />
-          <span>{shown}</span>
+          <ShownReward text={shown} />
         </div>
       )}
       {damage > 0 && (
@@ -884,6 +885,8 @@ function CheckStep({ view, busy, onMove, motion, setMotion }: StepProps) {
   const [picked, setPicked] = useState<string | null>(single ? step.skills[0].name : null);
   const [real, setReal] = useState("");
   const skill = step.skills.find((s) => s.name === picked) ?? null;
+  // Plan 147 — Constitution isn't a skill, so a step that offers an ability doesn't call it one.
+  const plain = step.skills.some((s) => ABILITIES.some((a) => a.name === s.name));
   const die = Number(real);
   const realOk = real !== "" && Number.isInteger(die) && die >= 1 && die <= 20;
   const roll = (withReal?: number) => {
@@ -900,8 +903,8 @@ function CheckStep({ view, busy, onMove, motion, setMotion }: StepProps) {
 
   if (!skill) {
     return (
-      <div role="group" aria-label="Pick a skill" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        {help !== "numbers" && <span style={smallText}>{help === "teach" ? "Pick how you go about it. The number is your bonus, from your sheet." : "Pick a skill."}</span>}
+      <div role="group" aria-label={plain ? "Pick one to roll" : "Pick a skill"} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        {help !== "numbers" && <span style={smallText}>{help === "teach" ? "Pick how you go about it. The number is your bonus, from your sheet." : plain ? "Pick one to roll." : "Pick a skill."}</span>}
         {step.skills.map((s) => (
           <button
             key={s.name}
@@ -929,7 +932,7 @@ function CheckStep({ view, busy, onMove, motion, setMotion }: StepProps) {
         </span>
         {help === "teach" && (
           <>
-            <span style={smallText}>{skillSpec(pc, skill.name, skill.bonus).why} You roll a d20 and add it.</span>
+            <span style={smallText}>{questCheckSpec(pc, skill.name, skill.bonus).why} You roll a d20 and add it.</span>
             <span style={smallText}>Your DM decided how hard this is. Only the two of you see the roll.</span>
           </>
         )}
@@ -968,7 +971,7 @@ function CheckStep({ view, busy, onMove, motion, setMotion }: StepProps) {
       </div>
       {!single && (
         <button type="button" onClick={() => setPicked(null)} disabled={busy} style={{ alignSelf: "flex-start", minHeight: 44, padding: 0, background: "transparent", border: "none", color: "var(--accent-text)", font: "500 14px var(--font-ui)", cursor: "pointer" }}>
-          Pick a different skill
+          {plain ? "Pick a different one" : "Pick a different skill"}
         </button>
       )}
     </div>
@@ -1228,7 +1231,7 @@ function Paid({ outcome, big, practice }: { outcome: QuestOutcome; big?: boolean
       {shown && (
         <span style={{ display: "flex", alignItems: "center", gap: 8, fontSize: size, fontWeight: 600, overflowWrap: "anywhere" }}>
           <Gift size={18} color="var(--teal-text)" aria-hidden style={{ flexShrink: 0 }} />
-          <span>{help === "numbers" ? shown : `You got ${shown}`}</span>
+          <ShownReward text={shown} lead={help === "numbers" ? "" : "You got "} />
         </span>
       )}
       {damage > 0 && (
@@ -1273,7 +1276,7 @@ function SoFar({ runId, items, open, onToggle }: { runId: string; items: QuestHi
           {items.map((h, i) => (
             <div key={i} style={{ display: "flex", flexDirection: "column", gap: 6, padding: "10px 0", borderBottom: i === items.length - 1 ? "none" : "1px solid var(--border)" }}>
               <Picture url={h.image_url} caption="Earlier in this quest" small />
-              {h.text && <p className="story" style={{ margin: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 16, lineHeight: 1.5, color: "var(--story-text)" }}>{h.text}</p>}
+              {h.text && <p className="story" style={{ margin: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 16, lineHeight: 1.5, color: "var(--story-text)" }}><Words text={h.text} italics={h.italics} /></p>}
               <HistoryDid runId={runId} item={h} />
             </div>
           ))}

@@ -53,6 +53,7 @@ from domain.campaign import Campaign
 from domain.character import CharacterItemCreate, PlayerCharacter, PlayerCharacterUpdate
 from domain.crier import CrierSendRequest
 from domain.side_quest import (
+    ABILITIES,
     DAMAGE_RE,
     PartyRecap,
     QuestAdvance,
@@ -85,7 +86,7 @@ from domain.side_quest import (
 from integrations.event_bus import publish_pc_updated
 from services import crier_service, inventory_service
 from services.auth_service import catalog_visible
-from services.character_service import compute_skill_bonuses
+from services.character_service import ability_modifier, compute_skill_bonuses
 from services.shop_service import _purse_copper, _redenominate
 
 logger = logging.getLogger(__name__)
@@ -872,6 +873,16 @@ def _pc(db: Session, pc_id: uuid.UUID) -> PlayerCharacter:
     return pc
 
 
+def _check_bonuses(pc: PlayerCharacter) -> dict[str, int]:
+    """What this character adds to every roll a check can ask for.
+
+    The 18 skills, and the six abilities on their own (Plan 147): the modifier alone, since
+    saving throw proficiency doesn't count on a check.
+    """
+    plain = {a: ability_modifier(getattr(pc, f"score_{a[:3].lower()}")) for a in ABILITIES}
+    return {**compute_skill_bonuses(pc), **plain}
+
+
 def _resolve(
     step: QuestStep, move: QuestAdvance, pc: PlayerCharacter, rng: Any
 ) -> tuple[dict[str, Any], str]:
@@ -901,7 +912,7 @@ def _resolve(
     if step.kind == "check":
         if move.skill not in step.skills:
             raise ValueError("Pick one of the skills.")
-        bonus = compute_skill_bonuses(pc).get(move.skill, 0)
+        bonus = _check_bonuses(pc).get(move.skill, 0)
         die = move.real if move.real is not None else rng.randint(1, 20)
         total = die + bonus
         passed = total >= (step.dc or 0)
@@ -1071,7 +1082,7 @@ def _step_view(
 ) -> QuestStepView:
     """A step without its DC or links. The only way a step leaves the server to a player."""
     no_roll = step.kind == "check" and pc.id in step.no_roll
-    bonuses = compute_skill_bonuses(pc) if step.kind == "check" else {}
+    bonuses = _check_bonuses(pc) if step.kind == "check" else {}
     taken = taken or {}
     words = _words(step, pc.id)
     return QuestStepView(
@@ -1094,6 +1105,7 @@ def _step_view(
         shout=step.shout_in(words),
         dice_3d=step.kind == "check" and step.dice_3d and not no_roll,
         reward_card=step.reward_card,
+        italics=step.italics_in(words),
     )
 
 
@@ -1161,11 +1173,12 @@ def _history(run: SideQuestRun, by_id: dict[str, QuestStep]) -> list[QuestHistor
         step = by_id.get(entry.get("step_id", ""))
         if step is None or entry.get("kind") == "opened":
             continue
+        words = _words(step, run.character_id)
         items.append(
             QuestHistoryItem(
                 step_id=step.id,
                 kind=step.kind,
-                text=_words(step, run.character_id),
+                text=words,
                 image_url=step.image_url,
                 option=entry.get("option"),
                 skill=entry.get("skill"),
@@ -1173,6 +1186,7 @@ def _history(run: SideQuestRun, by_id: dict[str, QuestStep]) -> list[QuestHistor
                 passed=entry.get("passed"),
                 replied=bool(entry.get("reply")),
                 no_roll=bool(entry.get("auto")),
+                italics=step.italics_in(words),
             )
         )
     return items

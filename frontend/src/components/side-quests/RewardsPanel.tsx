@@ -162,16 +162,17 @@ export default function RewardsPanel({
       {/* Plan 145: words, so it stays editable after the quest is sent. */}
       <div>
         <label htmlFor={`shown-${step.id}`}>Reward to show</label>
-        <input
+        <textarea
           id={`shown-${step.id}`}
-          type="text"
+          rows={3}
           maxLength={QUEST_LIMITS.shown}
           value={step.shown_reward ?? ""}
           onChange={(e) => onChange({ shown_reward: e.target.value || null })}
           style={{ width: "100%" }}
         />
         <p style={{ ...HINT, marginBottom: 0 }}>
-          Listed with the rewards on their phone, word for word. Nothing goes on the sheet or in the bag.
+          Listed with the rewards on their phone, word for word. Put its name on the first line; what it does can go
+          under it. Nothing goes on the sheet or in the bag.
         </p>
       </div>
     </div>

@@ -22,7 +22,7 @@ export interface QuestStep {
   next: string | null;
   /** choice: 2 to 4. */
   options: QuestOption[];
-  /** check: 1 to 3 skill names; the player picks one. */
+  /** check: 1 to 3 skill names, or plain abilities like "Constitution" (Plan 147); the player picks one. */
   skills: string[];
   /** check: 1 to 30. Never sent to the phone. */
   dc: number | null;
@@ -46,8 +46,11 @@ export interface QuestStep {
   dice_3d: boolean;
   /** Plan 144 — the picture and what the step pays come after the words, as a card. */
   reward_card: boolean;
-  /** Plan 145 — listed with the rewards when the step is reached. Grants nothing. */
+  /** Plan 145 — listed with the rewards when the step is reached. Grants nothing. The first line
+   * is its name; lines under it (Plan 146) say what it does. */
   shown_reward: string | null;
+  /** Plan 146 — paragraphs of `text` to show in italics. */
+  italics: string[];
 }
 
 /** Plan 144 — a look behind every step of a quest. */
@@ -194,6 +197,8 @@ export interface QuestStepView {
   shout?: string | null;
   dice_3d?: boolean;
   reward_card?: boolean;
+  /** Plan 146 — the paragraphs of `text` to show in italics. */
+  italics?: string[];
 }
 
 /** What just happened: the roll, and what arriving at this step paid. */
@@ -227,6 +232,8 @@ export interface QuestHistoryItem {
   replied: boolean;
   /** Plan 143 — a check they passed without rolling. */
   no_roll?: boolean;
+  /** Plan 146 — the paragraphs of `text` to show in italics. */
+  italics?: string[];
 }
 
 export interface QuestRunView {
