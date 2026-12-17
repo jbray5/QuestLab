@@ -343,7 +343,7 @@ export default function TryIt({
                         They pick one to roll: {step.skills.join(", ")}.
                       </p>
                     ) : (
-                      <p style={{ ...HINT, margin: 0 }}>No skills picked yet.</p>
+                      <p style={{ ...HINT, margin: 0 }}>Nothing picked to roll yet.</p>
                     )}
                     <button
                       type="button"

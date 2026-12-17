@@ -64,7 +64,7 @@ export const STEP_KINDS: readonly { kind: StepKind; name: string; hint: string; 
   {
     kind: "check",
     name: "A skill check",
-    hint: "The player picks a skill and rolls. A pass and a fail can go different ways.",
+    hint: "The player picks a skill or an ability and rolls. A pass and a fail can go different ways.",
     placeholder: "What the player reads before rolling. You can leave this empty.",
   },
   {

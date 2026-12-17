@@ -43,6 +43,8 @@ MAX_SHOUT = 400
 MAX_SHOWN = 120
 # Plan 146: paragraphs of a step shown in italics.
 MAX_ITALICS = 40
+# Plan 147: a check can roll a plain ability as well as a skill.
+ABILITIES = ("Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma")
 # Plan 141: a step's damage. Dice ("1d4", "2d6+1") or a flat number ("3").
 DAMAGE_RE = re.compile(r"^(?:(\d{1,2})d(4|6|8|10|12|20)([+-]\d{1,2})?|(\d{1,2}))$")
 
@@ -135,6 +137,9 @@ class QuestStep(BaseModel):
 
     Plan 146: ``italics`` lists paragraphs of ``text`` to show in italics, like a letter or a
     page of handwriting. A look, so it can change after sending. ``text`` itself stays plain.
+
+    Plan 147: ``skills`` can name any of the six ``ABILITIES`` too ("Constitution"). That's a plain
+    ability check: the modifier alone, with no proficiency (a saving throw's doesn't count).
     """
 
     id: StepId
@@ -235,13 +240,13 @@ class QuestStep(BaseModel):
     @field_validator("skills")
     @classmethod
     def _skills(cls, value: list[str]) -> list[str]:
-        """Canonical skill names, each once."""
-        by_key = {s.casefold(): s for s in SKILLS}
+        """Canonical skill and ability names, each once."""
+        by_key = {s.casefold(): s for s in (*SKILLS, *ABILITIES)}
         out: list[str] = []
         for raw in value:
             skill = by_key.get(str(raw).strip().casefold())
             if skill is None:
-                raise ValueError(f"{raw!r} isn't a skill. Pick from the 18 on a character sheet.")
+                raise ValueError(f"{raw!r} isn't a skill or an ability on a character sheet.")
             if skill not in out:
                 out.append(skill)
         return out
@@ -278,7 +283,7 @@ def _step_problems(step: QuestStep, label: str, known: set[str]) -> list[str]:
             problems.append(f"{label} has an option that doesn't lead anywhere.")
     if step.kind == "check":
         if not step.skills:
-            problems.append(f"{label} is a check, so it needs at least one skill.")
+            problems.append(f"{label} is a check, so it needs at least one skill or ability.")
         if step.dc is None:
             problems.append(f"{label} is a check, so it needs a DC.")
         if not step.pass_next or not step.fail_next:

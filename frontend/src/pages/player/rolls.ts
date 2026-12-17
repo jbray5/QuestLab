@@ -42,6 +42,12 @@ export function abilitySpec(pc: PlayerCharacter, k: AbilityKey): RollSpec {
   return { title: `${abilityName(k)} check`, kind: "check", die: "d20", modifier: m, why: `${fmt(m)} comes from your ${abilityName(k)} score of ${score(pc, k)}.` };
 }
 
+/** Plan 147 — a side quest's check: a plain ability by name ("Constitution"), or a skill. */
+export function questCheckSpec(pc: PlayerCharacter, name: string, bonus: number): RollSpec {
+  const ability = ABILITIES.find((a) => a.name === name);
+  return ability ? abilitySpec(pc, ability.key) : skillSpec(pc, name, bonus);
+}
+
 export function initiativeSpec(pc: PlayerCharacter): RollSpec {
   const m = mod(pc.score_dex);
   return { title: "Initiative", kind: "initiative", die: "d20", modifier: m, why: `${fmt(m)} is your Dexterity. Highest goes first.` };

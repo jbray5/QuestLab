@@ -22,7 +22,7 @@ export interface QuestStep {
   next: string | null;
   /** choice: 2 to 4. */
   options: QuestOption[];
-  /** check: 1 to 3 skill names; the player picks one. */
+  /** check: 1 to 3 skill names, or plain abilities like "Constitution" (Plan 147); the player picks one. */
   skills: string[];
   /** check: 1 to 30. Never sent to the phone. */
   dc: number | null;

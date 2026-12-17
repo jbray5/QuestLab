@@ -16,13 +16,16 @@ import {
   stepName,
 } from "../../lib/sideQuests";
 import ImageUpload from "../ImageUpload";
-import { ERR, HINT, SKILL_LIST, andList } from "../homebrew/options";
+import { ABILITY_LIST, ERR, HINT, SKILL_LIST, andList } from "../homebrew/options";
 import { IntInput, LinkSelect } from "./fields";
 import RewardsPanel from "./RewardsPanel";
 
 const ICON_BUTTON: React.CSSProperties = { padding: "0.25rem 0.5rem", minHeight: 34, flexShrink: 0 };
 
-/** The skills a check accepts: chips to remove, and a select to add (18 chips would fill a phone). */
+/**
+ * What a check lets them roll: chips to remove, and a select to add (18 chips would fill a phone).
+ * Plan 147: skills, or a plain ability.
+ */
 function SkillPicker({
   skills,
   locked,
@@ -36,7 +39,7 @@ function SkillPicker({
   const full = skills.length >= QUEST_LIMITS.skills;
   return (
     <div>
-      <label htmlFor={id}>Skills they can use</label>
+      <label htmlFor={id}>What they can roll</label>
       {skills.length > 0 && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem", marginBottom: "0.4rem" }}>
           {skills.map((skill) => (
@@ -62,15 +65,24 @@ function SkillPicker({
           style={{ width: "100%", maxWidth: 320 }}
           onChange={(e) => e.target.value && onChange([...skills, e.target.value])}
         >
-          <option value="">{skills.length ? "Add another skill" : "Pick a skill"}</option>
-          {SKILL_LIST.filter((s) => !skills.includes(s)).map((s) => (
-            <option key={s} value={s}>
-              {s}
-            </option>
-          ))}
+          <option value="">{skills.length ? "Add another" : "Pick a skill or an ability"}</option>
+          <optgroup label="Skills">
+            {SKILL_LIST.filter((s) => !skills.includes(s)).map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="Abilities">
+            {ABILITY_LIST.filter(([, name]) => !skills.includes(name)).map(([, name]) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </optgroup>
         </select>
       )}
-      <p style={HINT}>The player picks which one and rolls with their own bonus. Up to three.</p>
+      <p style={HINT}>The player picks which one and rolls with their own bonus. Up to three. An ability adds only its modifier.</p>
     </div>
   );
 }

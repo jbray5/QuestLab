@@ -44,8 +44,8 @@ import {
   type MotionState,
 } from "../../lib/sideQuestPhone";
 import { usePlayer } from "./playerContext";
-import { skillSpec } from "./rolls";
-import { fmt } from "./rules";
+import { questCheckSpec } from "./rolls";
+import { ABILITIES, fmt } from "./rules";
 import { Heading, Panel } from "./ui";
 
 const HOLD_MS = 800;
@@ -885,6 +885,8 @@ function CheckStep({ view, busy, onMove, motion, setMotion }: StepProps) {
   const [picked, setPicked] = useState<string | null>(single ? step.skills[0].name : null);
   const [real, setReal] = useState("");
   const skill = step.skills.find((s) => s.name === picked) ?? null;
+  // Plan 147 — Constitution isn't a skill, so a step that offers an ability doesn't call it one.
+  const plain = step.skills.some((s) => ABILITIES.some((a) => a.name === s.name));
   const die = Number(real);
   const realOk = real !== "" && Number.isInteger(die) && die >= 1 && die <= 20;
   const roll = (withReal?: number) => {
@@ -901,8 +903,8 @@ function CheckStep({ view, busy, onMove, motion, setMotion }: StepProps) {
 
   if (!skill) {
     return (
-      <div role="group" aria-label="Pick a skill" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        {help !== "numbers" && <span style={smallText}>{help === "teach" ? "Pick how you go about it. The number is your bonus, from your sheet." : "Pick a skill."}</span>}
+      <div role="group" aria-label={plain ? "Pick one to roll" : "Pick a skill"} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        {help !== "numbers" && <span style={smallText}>{help === "teach" ? "Pick how you go about it. The number is your bonus, from your sheet." : plain ? "Pick one to roll." : "Pick a skill."}</span>}
         {step.skills.map((s) => (
           <button
             key={s.name}
@@ -930,7 +932,7 @@ function CheckStep({ view, busy, onMove, motion, setMotion }: StepProps) {
         </span>
         {help === "teach" && (
           <>
-            <span style={smallText}>{skillSpec(pc, skill.name, skill.bonus).why} You roll a d20 and add it.</span>
+            <span style={smallText}>{questCheckSpec(pc, skill.name, skill.bonus).why} You roll a d20 and add it.</span>
             <span style={smallText}>Your DM decided how hard this is. Only the two of you see the roll.</span>
           </>
         )}
@@ -969,7 +971,7 @@ function CheckStep({ view, busy, onMove, motion, setMotion }: StepProps) {
       </div>
       {!single && (
         <button type="button" onClick={() => setPicked(null)} disabled={busy} style={{ alignSelf: "flex-start", minHeight: 44, padding: 0, background: "transparent", border: "none", color: "var(--accent-text)", font: "500 14px var(--font-ui)", cursor: "pointer" }}>
-          Pick a different skill
+          {plain ? "Pick a different one" : "Pick a different skill"}
         </button>
       )}
     </div>
