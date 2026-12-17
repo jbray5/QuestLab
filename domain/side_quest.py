@@ -41,6 +41,8 @@ MAX_TEXT_FOR = 12
 MAX_SHOUT = 400
 # Plan 145: a reward that's shown but grants nothing.
 MAX_SHOWN = 120
+# Plan 146: paragraphs of a step shown in italics.
+MAX_ITALICS = 40
 # Plan 141: a step's damage. Dice ("1d4", "2d6+1") or a flat number ("3").
 DAMAGE_RE = re.compile(r"^(?:(\d{1,2})d(4|6|8|10|12|20)([+-]\d{1,2})?|(\d{1,2}))$")
 
@@ -83,6 +85,11 @@ def _check_image_url(value: Optional[str]) -> Optional[str]:
     return url
 
 
+def _paragraphs(words: str) -> set[str]:
+    """The paragraphs of a step's words, trimmed. A blank line separates them."""
+    return {p.strip() for p in re.split(r"\n\s*\n", words)}
+
+
 # ── Steps ───────────────────────────────────────────────────────────────────
 
 
@@ -123,7 +130,11 @@ class QuestStep(BaseModel):
       picture is only ever sent with this step, so nobody on another path can find it.
 
     Plan 145: ``shown_reward`` is a label the phone lists with the step's rewards. It grants
-    nothing: no item, nothing on the sheet. Words, so it can change after sending.
+    nothing: no item, nothing on the sheet. Words, so it can change after sending. Plan 146: lines
+    under the first say what it does, and the phone sets them smaller under the label.
+
+    Plan 146: ``italics`` lists paragraphs of ``text`` to show in italics, like a letter or a
+    page of handwriting. A look, so it can change after sending. ``text`` itself stays plain.
     """
 
     id: StepId
@@ -146,6 +157,7 @@ class QuestStep(BaseModel):
     dice_3d: bool = False
     reward_card: bool = False
     shown_reward: Optional[str] = PField(default=None, max_length=MAX_SHOWN)
+    italics: list[str] = PField(default_factory=list, max_length=MAX_ITALICS)
 
     @field_validator("shout", "shown_reward")
     @classmethod
@@ -154,12 +166,22 @@ class QuestStep(BaseModel):
         text = (value or "").strip()
         return text or None
 
+    @field_validator("italics")
+    @classmethod
+    def _italics(cls, value: list[str]) -> list[str]:
+        """Trimmed, each once, empty ones dropped."""
+        return list(dict.fromkeys(v.strip() for v in value if v.strip()))
+
     def shout_in(self, words: str) -> Optional[str]:
         """``shout`` if it's one of the paragraphs of ``words``, else None."""
-        if not self.shout:
-            return None
-        paragraphs = {p.strip() for p in re.split(r"\n\s*\n", words)}
-        return self.shout if self.shout in paragraphs else None
+        return self.shout if self.shout and self.shout in _paragraphs(words) else None
+
+    def italics_in(self, words: str) -> list[str]:
+        """The ``italics`` that are paragraphs of ``words``."""
+        if not self.italics:
+            return []
+        paragraphs = _paragraphs(words)
+        return [line for line in self.italics if line in paragraphs]
 
     @field_validator("no_roll")
     @classmethod
@@ -266,6 +288,8 @@ def _step_problems(step: QuestStep, label: str, known: set[str]) -> list[str]:
         problems.append(f"{label} is an ending with no text or reward.")
     if step.shout and step.shout_in(step.text) is None:
         problems.append(f"{label}'s big line has to match one of its paragraphs exactly.")
+    if len(step.italics_in(step.text)) != len(step.italics):
+        problems.append(f"{label} has italics that don't match one of its paragraphs exactly.")
     for link in step.links():
         if link not in known:
             problems.append(f"{label} points at a step that doesn't exist.")
@@ -630,6 +654,8 @@ class QuestStepView(BaseModel):
     shout: Optional[str] = None
     dice_3d: bool = False
     reward_card: bool = False
+    # Plan 146: the paragraphs to show in italics (only ones in the words this phone got).
+    italics: list[str] = PField(default_factory=list)
 
 
 class QuestOutcome(BaseModel):
@@ -668,6 +694,8 @@ class QuestHistoryItem(BaseModel):
     replied: bool = False
     # Plan 143: a check they passed without rolling.
     no_roll: bool = False
+    # Plan 146: the paragraphs of ``text`` to show in italics.
+    italics: list[str] = PField(default_factory=list)
 
 
 class QuestRunView(BaseModel):

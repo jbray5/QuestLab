@@ -22,6 +22,7 @@ import {
   type QuestOutcome,
   type QuestRunView,
 } from "../../api/sideQuests";
+import { ShownReward, Words } from "../../components/side-quests/Words";
 import { usePlayerPrefs } from "../../stores/usePlayerPrefs";
 import { formatDay } from "../../lib/dates";
 import { zoomable } from "../../lib/lightbox";
@@ -695,15 +696,15 @@ function StepBody(props: StepProps) {
       )}
       {step.text && !parts && (
         <Panel tone="story" style={{ padding: 16 }}>
-          <p className="story" style={dmWords}>{step.text}</p>
+          <p className="story" style={dmWords}><Words text={step.text} italics={step.italics} /></p>
         </Panel>
       )}
       {parts && leading && (
         <Panel tone="story" style={{ padding: 16 }}>
-          <p className="story" style={dmWords}>{parts.before}</p>
+          <p className="story" style={dmWords}><Words text={parts.before} italics={step.italics} /></p>
         </Panel>
       )}
-      {parts && !leading && <ShoutBeat line={parts.line} after={parts.after} runId={view.run_id} stepId={step.id} />}
+      {parts && !leading && <ShoutBeat line={parts.line} after={parts.after} italics={step.italics} runId={view.run_id} stepId={step.id} />}
       {leading ? (
         <button type="button" className="btn btn-primary" onClick={toLine} style={{ minHeight: 54, fontSize: 17, borderRadius: 12 }}>
           Continue
@@ -741,7 +742,7 @@ function shoutParts(text: string, shout: string | null): { before: string; line:
  * one short shake and the phone one short buzz, once per playthrough. Reduced motion keeps the big
  * words and skips the rest.
  */
-function ShoutBeat({ line, after, runId, stepId }: { line: string; after: string; runId: string; stepId: string }) {
+function ShoutBeat({ line, after, italics, runId, stepId }: { line: string; after: string; italics?: string[]; runId: string; stepId: string }) {
   const ref = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     const el = ref.current;
@@ -773,11 +774,11 @@ function ShoutBeat({ line, after, runId, stepId }: { line: string; after: string
   return (
     <>
       <div className="qsq-beat">
-        <p ref={ref} className="story qsq-shout">{line}</p>
+        <p ref={ref} className="story qsq-shout"><Words text={line} italics={italics} /></p>
       </div>
       {after && (
         <Panel tone="story" style={{ padding: 16 }}>
-          <p className="story" style={dmWords}>{after}</p>
+          <p className="story" style={dmWords}><Words text={after} italics={italics} /></p>
         </Panel>
       )}
     </>
@@ -819,7 +820,7 @@ function RewardCard({ url, caption, outcome, practice }: { url: string | null; c
       {shown && (
         <div className="qsq-reward-row">
           <Gift size={18} color="var(--teal-text)" aria-hidden style={{ flexShrink: 0 }} />
-          <span>{shown}</span>
+          <ShownReward text={shown} />
         </div>
       )}
       {damage > 0 && (
@@ -1228,7 +1229,7 @@ function Paid({ outcome, big, practice }: { outcome: QuestOutcome; big?: boolean
       {shown && (
         <span style={{ display: "flex", alignItems: "center", gap: 8, fontSize: size, fontWeight: 600, overflowWrap: "anywhere" }}>
           <Gift size={18} color="var(--teal-text)" aria-hidden style={{ flexShrink: 0 }} />
-          <span>{help === "numbers" ? shown : `You got ${shown}`}</span>
+          <ShownReward text={shown} lead={help === "numbers" ? "" : "You got "} />
         </span>
       )}
       {damage > 0 && (
@@ -1273,7 +1274,7 @@ function SoFar({ runId, items, open, onToggle }: { runId: string; items: QuestHi
           {items.map((h, i) => (
             <div key={i} style={{ display: "flex", flexDirection: "column", gap: 6, padding: "10px 0", borderBottom: i === items.length - 1 ? "none" : "1px solid var(--border)" }}>
               <Picture url={h.image_url} caption="Earlier in this quest" small />
-              {h.text && <p className="story" style={{ margin: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 16, lineHeight: 1.5, color: "var(--story-text)" }}>{h.text}</p>}
+              {h.text && <p className="story" style={{ margin: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 16, lineHeight: 1.5, color: "var(--story-text)" }}><Words text={h.text} italics={h.italics} /></p>}
               <HistoryDid runId={runId} item={h} />
             </div>
           ))}

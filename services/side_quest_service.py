@@ -1094,6 +1094,7 @@ def _step_view(
         shout=step.shout_in(words),
         dice_3d=step.kind == "check" and step.dice_3d and not no_roll,
         reward_card=step.reward_card,
+        italics=step.italics_in(words),
     )
 
 
@@ -1161,11 +1162,12 @@ def _history(run: SideQuestRun, by_id: dict[str, QuestStep]) -> list[QuestHistor
         step = by_id.get(entry.get("step_id", ""))
         if step is None or entry.get("kind") == "opened":
             continue
+        words = _words(step, run.character_id)
         items.append(
             QuestHistoryItem(
                 step_id=step.id,
                 kind=step.kind,
-                text=_words(step, run.character_id),
+                text=words,
                 image_url=step.image_url,
                 option=entry.get("option"),
                 skill=entry.get("skill"),
@@ -1173,6 +1175,7 @@ def _history(run: SideQuestRun, by_id: dict[str, QuestStep]) -> list[QuestHistor
                 passed=entry.get("passed"),
                 replied=bool(entry.get("reply")),
                 no_roll=bool(entry.get("auto")),
+                italics=step.italics_in(words),
             )
         )
     return items

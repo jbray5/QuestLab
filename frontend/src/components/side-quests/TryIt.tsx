@@ -15,6 +15,7 @@ import {
 } from "../../lib/sideQuests";
 import FormFrame from "../homebrew/FormFrame";
 import { HINT } from "../homebrew/options";
+import { ShownReward, Words } from "./Words";
 
 // The phone's own sizes (pages/player/QuestScreen.tsx), so this reads as a player will read it.
 const BIG_BUTTON: React.CSSProperties = {
@@ -83,7 +84,7 @@ function WouldPay({ gp, items, shown, damage }: { gp: number; items: string[]; s
       {items.map((name, i) => (
         <span key={i}>You got {name}</span>
       ))}
-      {shown && <span>You got {shown}</span>}
+      {shown && <ShownReward text={shown} lead="You got " />}
       {damage && <span>You take {damage} damage (never below 1 HP)</span>}
       <span style={{ fontSize: 13, fontWeight: 400, color: "var(--text2)" }}>(Not really paid: this is a preview.)</span>
     </div>
@@ -128,7 +129,7 @@ function StepWords({ step, index, words }: { step: QuestStep; index: number; wor
               color: "var(--story-text)",
             }}
           >
-            {words}
+            <Words text={words} italics={step.italics} />
           </p>
         </div>
       ) : (

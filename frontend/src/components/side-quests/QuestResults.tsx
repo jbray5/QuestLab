@@ -176,7 +176,7 @@ function Entry({ entry, quest }: { entry: QuestLogEntry; quest: SideQuest }) {
         <li
           key={line}
           className={line.startsWith("Got:") ? undefined : "num"}
-          style={{ color: line.startsWith("−") ? "var(--amber-text)" : "var(--teal-text)", overflowWrap: "anywhere" }}
+          style={{ color: line.startsWith("−") ? "var(--amber-text)" : "var(--teal-text)", overflowWrap: "anywhere", whiteSpace: "pre-line" }}
         >
           {line}
         </li>

@@ -7,8 +7,10 @@ import {
   STEP_KINDS,
   allLinksSame,
   blankOption,
+  carryItalics,
   questImageSrc,
   looksOn,
+  paragraphsOf,
   rewardSummary,
   shoutMatches,
   stepName,
@@ -258,6 +260,10 @@ function NoRollFor({
 /** Plan 144 — how this step looks on the phone. All of it can change after the quest is sent. */
 function LookPanel({ step, onChange }: { step: QuestStep; onChange: (patch: Partial<QuestStep>) => void }) {
   const shoutId = useId();
+  const paragraphs = paragraphsOf(step.text);
+  const italics = step.italics ?? [];
+  const setItalic = (p: string, on: boolean) =>
+    onChange({ italics: paragraphs.filter((q) => (q === p ? on : italics.includes(q))) });
   const box: React.CSSProperties = { display: "flex", gap: 8, alignItems: "center", cursor: "pointer", fontWeight: 400, margin: 0 };
   return (
     <div
@@ -289,6 +295,36 @@ function LookPanel({ step, onChange }: { step: QuestStep; onChange: (patch: Part
           <p style={{ ...HINT, color: "var(--amber-text)" }}>That doesn&rsquo;t match a paragraph of the text yet.</p>
         )}
       </div>
+      {paragraphs.length > 0 && (
+        <fieldset style={{ border: "none", margin: 0, padding: 0, minWidth: 0 }}>
+          <legend style={{ padding: 0, marginBottom: "0.35rem", fontSize: "0.875rem", fontWeight: 500 }}>In italics</legend>
+          <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
+            {paragraphs.map((p) => (
+              <label key={p} style={{ ...box, minHeight: 32, minWidth: 0 }}>
+                <input
+                  type="checkbox"
+                  checked={italics.includes(p)}
+                  onChange={(e) => setItalic(p, e.target.checked)}
+                  style={{ width: 20, height: 20, flex: "none" }}
+                />
+                <span
+                  className="story"
+                  style={{
+                    fontStyle: italics.includes(p) ? "italic" : undefined,
+                    minWidth: 0,
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {p}
+                </span>
+              </label>
+            ))}
+          </div>
+          <p style={HINT}>Tick the paragraphs that are handwriting, a letter, or anything else set apart.</p>
+        </fieldset>
+      )}
       {step.kind === "check" && (
         <div>
           <label style={box}>
@@ -464,7 +500,9 @@ export default function StepCard({
             placeholder={kind.placeholder}
             value={step.text}
             style={{ width: "100%", fontSize: "1.05rem", scrollMarginBottom: "7rem" }}
-            onChange={(e) => onChange({ text: e.target.value })}
+            onChange={(e) =>
+              onChange({ text: e.target.value, italics: carryItalics(step.text, e.target.value, step.italics) })
+            }
           />
           {step.text.length > QUEST_LIMITS.text - 400 && (
             <p style={HINT}>
