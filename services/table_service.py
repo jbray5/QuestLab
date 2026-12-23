@@ -8,6 +8,13 @@ Two audiences:
   thin: revealed fog + tokens + darkness + which token glows, plus the turn
   order and the party's own HP while a fight runs (Plan 83). It never carries
   foe HP, DM notes, or the names of unrevealed regions.
+
+Plan 148 — floors. The table's active map is the active floor, so every player
+surface follows it as it follows any map change. Tokens carry the floor they
+stand on; the projection drops the ones on another floor. A hidden floor is
+refused as the active map, and the projection never builds from one, so its
+picture, name and id cannot reach a player before the DM reveals it. A map's
+DM-only picture is never copied into the projection.
 """
 
 import re
@@ -33,7 +40,7 @@ from domain.table_state import (
     Token,
 )
 from integrations.event_bus import publish_table_ping, publish_table_updated, recent_table_rolls
-from services import session_service
+from services import battle_map_service, session_service
 
 
 def get_table_state(db: DBSession, session_id: uuid.UUID, dm_email: str) -> TableStateRead:
@@ -126,26 +133,46 @@ def update_table_state(
         campaign_id = session_service.get_campaign_id_for_adventure(db, game_session.adventure_id)
         if battle_map is None or battle_map.campaign_id != campaign_id:
             raise ValueError("Battle map not found in this session's campaign.")
+        # Plan 148 — a hidden floor never goes on the table: reveal it first.
+        if battle_map.floor_hidden:
+            raise ValueError("That floor is hidden. Reveal it before putting it on the table.")
         if patch["active_map_id"] != state.active_map_id:
             switched_to = battle_map
-        # Plan 113 — staging a map puts it on the session's shelf.
+        # Plan 113 — staging a map puts it on the session's shelf. Plan 148 —
+        # a floor puts its board there, once.
         if "map_shelf" not in patch:
             shelf = [str(m) for m in (state.map_shelf or [])]
-            if str(patch["active_map_id"]) not in shelf:
-                patch["map_shelf"] = shelf + [str(patch["active_map_id"])]
+            on_shelf = str(battle_map.board_id or battle_map.id)
+            if on_shelf not in shelf:
+                patch["map_shelf"] = shelf + [on_shelf]
 
     # Normalize nested pydantic models (tokens) to plain JSON-able dicts.
     if "tokens" in patch and patch["tokens"] is not None:
         patch["tokens"] = [t if isinstance(t, dict) else t.model_dump() for t in patch["tokens"]]
 
-    # Plan 96 — a map swap carries the tokens over by fraction, so the party
-    # never lands clumped inside the old map's footprint. Only when the caller
-    # is not already setting positions itself.
-    if switched_to is not None and "tokens" not in patch:
+    if switched_to is not None:
         old_map = BattleMapRepo.get_by_id(db, state.active_map_id) if state.active_map_id else None
-        carried = _rescale_tokens_for_map(list(state.tokens or []), old_map, switched_to)
-        if carried:
-            patch["tokens"] = carried
+        # Plan 148 — moving between floors of one board leaves every token on
+        # its own floor, where it stood.
+        same_board = old_map is not None and (old_map.board_id or old_map.id) == (
+            switched_to.board_id or switched_to.id
+        )
+        # Plan 96 — a map swap carries the tokens over by fraction, so the party
+        # never lands clumped inside the old map's footprint. Only when the caller
+        # is not already setting positions itself.
+        if not same_board and "tokens" not in patch:
+            carried = _rescale_tokens_for_map(list(state.tokens or []), old_map, switched_to)
+            if carried:
+                patch["tokens"] = carried
+        # Plan 148 — arriving on a board from somewhere else, everyone who came
+        # along stands on the floor the table arrived at.
+        floor_ids = {str(f.id) for f in battle_map_service.floors_of(db, switched_to)}
+        if floor_ids and not same_board:
+            arriving = patch["tokens"] if patch.get("tokens") is not None else state.tokens
+            patch["tokens"] = [
+                dict(t) if t.get("floor") in floor_ids else {**t, "floor": str(switched_to.id)}
+                for t in (arriving or [])
+            ]
 
     for field, value in patch.items():
         setattr(state, field, value)
@@ -459,6 +486,14 @@ def get_projection(db: DBSession, session_id: uuid.UUID) -> TableProjection:
         if state.active_map_id is not None:
             battle_map = BattleMapRepo.get_by_id(db, state.active_map_id)
             if battle_map is not None:
+                # Plan 148 — tokens on another floor of this board stay there.
+                elsewhere = {str(f.id) for f in battle_map_service.floors_of(db, battle_map)}
+                if not battle_map.floor_hidden:
+                    elsewhere.discard(str(battle_map.id))
+                tokens = [t for t in tokens if t.floor not in elsewhere]
+            # A hidden floor is refused as the active map; should one be found
+            # here anyway, the table shows no map rather than that one.
+            if battle_map is not None and not battle_map.floor_hidden:
                 table_map = TableMap(
                     id=battle_map.id,
                     name=battle_map.name,
@@ -471,6 +506,7 @@ def get_projection(db: DBSession, session_id: uuid.UUID) -> TableProjection:
                     ground_url=battle_map.ground_url,
                     props=battle_map.props,
                     video_url=getattr(battle_map, "video_url", None),
+                    grid_drawn=bool(battle_map.grid_drawn),
                 )
                 revealed_ids = set(state.revealed_region_ids or [])
                 for region in battle_map.regions or []:
@@ -545,6 +581,8 @@ def get_projection(db: DBSession, session_id: uuid.UUID) -> TableProjection:
         ref = token.ref_id or token.id
         token.conditions = condition_by_ref.get(ref, [])
         token.concentrating = None
+        # Plan 148 — which floor is DM bookkeeping; every token left is on this one.
+        token.floor = None
         # Plan 128 — the class crest stands in for a missing picture; never stored.
         token.class_name = None
         if token.kind == "pc" and token.ref_id:

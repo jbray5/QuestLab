@@ -1299,6 +1299,15 @@ def move_own_token(
     mine = next((t for t in tokens if t.get("ref_id") == str(pc.id)), None)
     if mine is None:
         raise ValueError("Your token isn't on the table yet — ask your DM to place the party.")
+    # Plan 148 — a token on another floor isn't on the player's screen: it can't be moved blind.
+    if mine.get("floor") and state.active_map_id is not None:
+        from db.repos.battle_map_repo import BattleMapRepo
+        from services import battle_map_service
+
+        shown = BattleMapRepo.get_by_id(db, state.active_map_id)
+        floors = {str(f.id) for f in battle_map_service.floors_of(db, shown)} if shown else set()
+        if mine["floor"] in floors and mine["floor"] != str(state.active_map_id):
+            raise ValueError("Your token isn't on this map right now.")
     mine["x"] = float(x)
     mine["y"] = float(y)
     state.tokens = tokens

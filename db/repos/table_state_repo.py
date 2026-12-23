@@ -100,3 +100,17 @@ class TableStateRepo:
         if rows:
             session.commit()
         return len(rows)
+
+    @staticmethod
+    def count_showing_map(session: Session, map_id: uuid.UUID) -> int:
+        """How many tables have this map on them right now (Plan 148).
+
+        Args:
+            session: Active database session.
+            map_id: UUID of the battle map.
+
+        Returns:
+            The number of table states whose active map is this one.
+        """
+        stmt = select(TableState).where(TableState.active_map_id == map_id)
+        return len(list(session.exec(stmt).all()))

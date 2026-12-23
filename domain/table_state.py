@@ -94,6 +94,11 @@ class Token(BaseModel):
     # when the character has no picture. Player-safe: the class is on the
     # party roster anyway.
     class_name: Optional[str] = PydField(default=None, max_length=30)
+    # Plan 148 — the floor this token stands on: the battle-map id of one floor
+    # of a board. None = it goes wherever the table goes (every token before
+    # floors, and every token on a map without them). The projection drops
+    # tokens that stand on another floor and blanks this field on the rest.
+    floor: Optional[str] = PydField(default=None, max_length=40)
 
 
 class TableStateUpdate(BaseModel):
@@ -131,6 +136,8 @@ class TableMap(BaseModel):
     props: Optional[list] = None
     # Animated map surface (Plan 71) — projector plays it under the layers.
     video_url: Optional[str] = None
+    # Plan 148 — the grid is drawn into the art; draw no lines over it.
+    grid_drawn: bool = False
 
 
 class InitiativeEntry(BaseModel):

@@ -41,4 +41,5 @@ repos:
     rev: v2.7.3
     hooks:
       - id: pip-audit
-        args: ["-r", "requirements.txt"]
+        # CVE-2026-137940: no fixed Pillow yet, ImageMath unused (QUALITY.md TD-148a).
+        args: ["-r", "requirements.txt", "--ignore-vuln", "CVE-2026-137940"]

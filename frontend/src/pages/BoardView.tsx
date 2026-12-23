@@ -55,6 +55,7 @@ import {
   type ScenePresetImport,
 } from "../components/board/scenePresets";
 import { useEventStream } from "../hooks/useEventStream";
+import { boardIdOf, floorLabel, floorsOf, isOtherFloor, tokensOnFloor } from "../lib/floors";
 
 /**
  * BoardView — the DM 3D tabletop page (Plan 44), /sessions/:sessionId/board.
@@ -164,7 +165,13 @@ export default function BoardView() {
 
   const [gridKind, setGridKind] = useState<GridKind | null>(null);
   // Plan 85 — square by default on gridded maps; hex is a choice, not a surprise.
-  const effectiveGrid: GridKind = gridKind ?? (activeMap?.grid_size ? "square" : "off");
+  // Plan 148 — and none of ours over a map that has its grid drawn into the art.
+  const effectiveGrid: GridKind = gridKind ?? (activeMap?.grid_size && !activeMap.grid_drawn ? "square" : "off");
+  // Plan 148 — on a board with floors, only the tokens on the floor the table is on.
+  const tokensHere = useMemo(
+    () => tokensOnFloor(state?.tokens ?? [], floorsOf(maps, activeMap), activeMap?.id ?? null),
+    [state?.tokens, maps, activeMap],
+  );
 
   // Weather is SYNCED table state (Plan 46) — the players' views render it.
   const weather = ((state?.weather ?? "none") as WeatherKind) || "none";
@@ -580,11 +587,17 @@ export default function BoardView() {
           style={{ fontSize: "0.78rem" }}
         >
           <option value="">Pick a map</option>
-          {maps.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.name}
-            </option>
-          ))}
+          {/* Plan 148 — a hidden floor can't go on the table; a floor says whose it is. */}
+          {maps
+            .filter((m) => !m.floor_hidden || m.id === state?.active_map_id)
+            .map((m) => {
+              const board = isOtherFloor(m) ? maps.find((b) => b.id === boardIdOf(m)) : null;
+              return (
+                <option key={m.id} value={m.id}>
+                  {board ? `${board.name} · ${floorLabel(m)}` : m.name}
+                </option>
+              );
+            })}
         </select>
         <div style={{ display: "flex", gap: 4 }}>
           {(["hex", "square", "off"] as const).map((k) => (
@@ -840,7 +853,7 @@ export default function BoardView() {
           {activeMap ? (
             <Board3D
               map={activeMap}
-              tokens={state?.tokens ?? []}
+              tokens={tokensHere}
               combatantByRef={combatantByRef}
               activeRef={activeRef}
               gridKind={effectiveGrid}

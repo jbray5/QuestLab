@@ -3,7 +3,7 @@
 import uuid
 from typing import Optional
 
-from sqlmodel import Session, select
+from sqlmodel import Session, or_, select
 
 from domain.battle_map import BattleMap, BattleMapCreate, BattleMapUpdate
 
@@ -44,13 +44,35 @@ class BattleMapRepo:
         return list(session.exec(stmt).all())
 
     @staticmethod
-    def create(session: Session, campaign_id: uuid.UUID, data: BattleMapCreate) -> BattleMap:
+    def list_floors(session: Session, board_id: uuid.UUID) -> list[BattleMap]:
+        """Every floor of a board, first floor included, in floor order (Plan 148).
+
+        Args:
+            session: Active database session.
+            board_id: UUID of the board's first floor.
+
+        Returns:
+            The first floor and the maps that name it as their board, ordered by
+            ``floor_order`` and then by age.
+        """
+        stmt = (
+            select(BattleMap)
+            .where(or_(BattleMap.id == board_id, BattleMap.board_id == board_id))
+            .order_by(BattleMap.floor_order, BattleMap.created_at)
+        )
+        return list(session.exec(stmt).all())
+
+    @staticmethod
+    def create(
+        session: Session, campaign_id: uuid.UUID, data: BattleMapCreate, floor_order: int = 0
+    ) -> BattleMap:
         """Persist a new battle map.
 
         Args:
             session: Active database session.
             campaign_id: UUID of the owning campaign.
             data: Validated creation payload.
+            floor_order: Where a new floor sits in its board (Plan 148).
 
         Returns:
             The newly-created BattleMap.
@@ -59,6 +81,7 @@ class BattleMapRepo:
             {
                 **data.model_dump(exclude={"regions"}),
                 "campaign_id": campaign_id,
+                "floor_order": floor_order,
                 "regions": [r.model_dump() for r in data.regions],
             }
         )

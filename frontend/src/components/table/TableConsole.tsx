@@ -70,7 +70,8 @@ export function TableConsoleModal({
   const overlayBtn: React.CSSProperties = { fontSize: "0.72rem", padding: "0.2rem 0.5rem" };
   // Plan 128 — the preview wears the same class crests the TV does.
   const classOf = new Map(party.map((pc) => [pc.id, pc.character_class as string]));
-  const canvasTokens = (state?.tokens ?? []).map((tok) =>
+  // Plan 148 — on a board with floors, the console shows the floor the table is on.
+  const canvasTokens = t.tokensHere.map((tok) =>
     tok.kind === "pc" && tok.ref_id && classOf.has(tok.ref_id) ? { ...tok, class_name: classOf.get(tok.ref_id) } : tok,
   );
   const canvas = (
@@ -403,7 +404,7 @@ export function TableConsoleModal({
               ))}
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 3, marginTop: 6, maxHeight: 160, overflowY: "auto" }}>
-              {(state?.tokens ?? []).map((tok) => (
+              {t.tokensHere.map((tok) => (
                 <div key={tok.id} style={{ display: "flex", gap: 4, alignItems: "center", fontSize: "0.72rem" }}>
                   <span style={{ width: 8, height: 8, borderRadius: "50%", background: tok.kind === "pc" ? "#d6af36" : tok.kind === "monster" ? "#b0472f" : "#8a8fa3", flexShrink: 0 }} />
                   <span style={{ flex: 1, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{tok.label}</span>

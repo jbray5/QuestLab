@@ -52,6 +52,7 @@ import { difficultyLabel } from "../components/encounter-builder/difficultyHelp"
 import LootPanel from "../components/LootPanel";
 import { TableConsoleModal } from "../components/table/TableConsole";
 import LiveBoardPane from "../components/table/LiveBoardPane";
+import { boardIdOf, floorsOf, libraryMaps as boardsOnly } from "../lib/floors";
 import { useIsCompact, useIsCompactHeight } from "../hooks/useIsCompact";
 import PhoneSheet from "../components/PhoneSheet";
 import { useDialogFocus } from "../hooks/useDialogFocus";
@@ -981,12 +982,19 @@ export default function SessionHud() {
   });
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [libraryQuery, setLibraryQuery] = useState("");
+  // Plan 148 — a board with floors is one card: the shelf and the library list
+  // boards, and the board is live whichever of its floors the table is on.
+  const hudBoards = useMemo(() => boardsOnly(hudMaps), [hudMaps]);
+  const liveBoardId = useMemo(() => {
+    const live = hudMaps.find((m) => m.id === hudTable?.active_map_id);
+    return live ? boardIdOf(live) : (hudTable?.active_map_id ?? null);
+  }, [hudMaps, hudTable]);
   const shelfIds = useMemo(
-    () => new Set([...(hudTable?.map_shelf ?? []), ...(hudTable?.active_map_id ? [hudTable.active_map_id] : [])]),
-    [hudTable],
+    () => new Set([...(hudTable?.map_shelf ?? []), ...(liveBoardId ? [liveBoardId] : [])]),
+    [hudTable, liveBoardId],
   );
-  const shelfMaps = hudMaps.filter((m) => shelfIds.has(m.id));
-  const libraryMaps = hudMaps.filter((m) => !shelfIds.has(m.id) && m.name.toLowerCase().includes(libraryQuery.toLowerCase()));
+  const shelfMaps = hudBoards.filter((m) => shelfIds.has(m.id));
+  const libraryMaps = hudBoards.filter((m) => !shelfIds.has(m.id) && m.name.toLowerCase().includes(libraryQuery.toLowerCase()));
   // Distinct monsters across tonight's encounter rosters (for 👥 People).
   const rosterMonsters = useMemo(() => {
     const seen = new Map<string, RosterEntry>();
@@ -2675,7 +2683,14 @@ export default function SessionHud() {
             </div>
           </div>
 
-          <div style={{ flex: 1, overflowY: "auto", padding: "1rem" }}>
+          <div
+            style={
+              centerTab === "live" && !phone
+                ? // Plan 148 — the live map fills the column: no page scroll, slim margins.
+                  { flex: 1, minHeight: 0, overflowY: "auto", padding: "0.55rem 0.7rem", display: "flex", flexDirection: "column" }
+                : { flex: 1, overflowY: "auto", padding: "1rem" }
+            }
+          >
             {/* Plan 60 — runbook drawer: slides over the center column. */}
             {scriptOpen && (
             <ScriptShell phone={phone} onClose={closeScript}>
@@ -2852,12 +2867,15 @@ export default function SessionHud() {
               <div>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: "0.7rem" }}>
                   {shelfMaps.map((m) => {
-                    const active = hudTable?.active_map_id === m.id;
+                    const active = liveBoardId === m.id;
+                    const floors = floorsOf(hudMaps, m);
                     return (
                       <div key={m.id} style={{ position: "relative" }}>
                       <button
                         onClick={() => {
-                          setActiveMap.mutate(m.id);
+                          // A board that is already live stays on the floor it is on;
+                          // a new one opens on its first floor the players may see.
+                          if (!active) setActiveMap.mutate((floors.find((f) => !f.floor_hidden) ?? m).id);
                           if (!phone) {
                             setMapFocus(true);
                             setCenterTab("live");
@@ -2891,6 +2909,11 @@ export default function SessionHud() {
                           >
                             {m.name}
                           </span>
+                          {floors.length > 1 && (
+                            <span style={{ fontSize: "0.75rem", color: "var(--muted)", whiteSpace: "nowrap" }}>
+                              <span className="num">{floors.length}</span> floors
+                            </span>
+                          )}
                           {active && <span className="pill pill-live" style={{ marginLeft: "auto", fontSize: "0.75rem", padding: "0 0.5rem" }}>Live</span>}
                         </div>
                       </button>
@@ -2928,7 +2951,7 @@ export default function SessionHud() {
                     {libraryOpen ? "Done" : <><Plus size={15} aria-hidden /> From the library</>}
                   </button>
                   <span style={{ fontSize: "0.8125rem", color: "var(--muted)" }}>
-                    <span className="num">{shelfMaps.length}</span> on tonight&rsquo;s shelf · <span className="num">{hudMaps.length - shelfMaps.length}</span> more in the library
+                    <span className="num">{shelfMaps.length}</span> on tonight&rsquo;s shelf · <span className="num">{hudBoards.length - shelfMaps.length}</span> more in the library
                   </span>
                 </div>
                 )}

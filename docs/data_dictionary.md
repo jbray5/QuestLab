@@ -505,6 +505,23 @@ A quest a DM writes in the Quest creator, and each character's private run throu
 
 Deleting a quest removes its runs. Gold and items already paid stay on the sheet.
 
+### battle_maps: floors and the DM's picture (Plan 148, 0070)
+
+A battle map is one picture with a grid. Since Plan 148 a map can be one floor of a **board**: the board is a map (its first floor) plus every map whose `board_id` names it. Each floor keeps its own picture, grid, fog areas and DM picture. The table's `active_map_id` is the active floor, so every player screen follows a floor switch the way it follows any map change.
+
+| Column | Type | Nullable | Notes |
+|---|---|---|---|
+| dm_image_url | VARCHAR(1000) | Yes | A second picture of the same size for the DM's screens. **DM-only**: returned on the DM's map reads, never copied into the table projection |
+| grid_drawn | BOOLEAN | No | DEFAULT false. The art has its own grid: no screen draws lines over it. `grid_size` still sets how big a token stands |
+| board_id | UUID | Yes | Indexed. The board's first floor. Null on a map that stands alone and on a first floor. No FK: a first floor can't be deleted while other floors name it (service rule) |
+| floor_order | INTEGER | No | DEFAULT 0. Order on the DM's floor list |
+| floor_name | VARCHAR(80) | Yes | What the floor list calls it. On a map with no other floors, a name makes it a board of one floor |
+| floor_hidden | BOOLEAN | No | DEFAULT false. A hidden floor can't be the table's active map and is never built into the projection, so no player response carries its id, name or picture. The DM opens it on their own screen and reveals it (sets this false) when ready |
+
+`table_states.tokens[]` gained `floor` (a battle map id, optional): the floor a token stands on. A token with none, or one naming a map that isn't a floor of the active board, shows wherever the table is. The projection drops tokens on other floors and always sends `floor` as null. `TableMap` (the projection's map) gained `grid_drawn`.
+
+---
+
 ## PII Fields
 
 | Table | Column | Classification |
