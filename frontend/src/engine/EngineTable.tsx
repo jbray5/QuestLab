@@ -2,7 +2,7 @@ import { OrbitControls, useProgress } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Component, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CameraKeys } from "./Controls";
+import { CameraHome, CameraKeys } from "./Controls";
 import { KEY_HELP } from "./keys";
 import { useParams } from "react-router-dom";
 import * as THREE from "three";
@@ -15,6 +15,8 @@ import { preloadProps } from "./assets";
 import { Director } from "./Director";
 import { RimLight } from "./RimLight";
 import { preloadFigure } from "./figureModel";
+import { Warmer } from "./Warmer";
+import { useWarming } from "./warming";
 import { buildFog } from "./fogOfWar";
 import { Ping, TitleCard } from "./Fx";
 import { groundAt, toWorld } from "./maps";
@@ -61,30 +63,47 @@ function Loading() {
   return <small className="et-loading">Setting the scene… {Math.round(progress)}%</small>;
 }
 
-/**
- * The first load covers the screen with a progress bar instead of a black
- * canvas (review 10/30). Only the first: a figure that streams in mid-fight
- * must never blank the TV, so later loads show only the small HUD note.
- */
-function LoadingCurtain() {
-  const { active, progress } = useProgress();
-  const [done, setDone] = useState(false);
-  // Remembered while rendering (React's "adjust state on a prop change"):
-  // once everything has loaded, this curtain never comes back.
-  if (!done && !active && progress >= 100) setDone(true);
-  // A map with nothing to stream never reaches 100%: lift once loading has
-  // been quiet for a moment, whatever the counter says.
+/** Says so once everything beside it in its Suspense boundary has arrived. Renders nothing. */
+function Arrived({ onArrive }: { onArrive: () => void }) {
+  const say = useRef(onArrive);
   useEffect(() => {
-    if (active || done) return;
-    const t = window.setTimeout(() => setDone(true), 1500);
+    say.current = onArrive;
+  }, [onArrive]);
+  useEffect(() => {
+    say.current();
+  }, []);
+  return null;
+}
+
+/**
+ * A map's first load covers the screen with a progress bar instead of a black
+ * canvas (review 10/30). Once per map (it is keyed on the map, so a new floor
+ * brings it back): a figure that streams in mid-fight must never blank the TV,
+ * so later loads on the same map show only the small HUD note.
+ */
+function LoadingCurtain({ waiting }: { /** The party has not been set down yet. */ waiting: boolean }) {
+  const { active, progress } = useProgress();
+  // Arrived is not yet drawable: the shaders are built after the files land (see Warmer).
+  const warming = useWarming();
+  const [done, setDone] = useState(false);
+  // Lift once nothing has been arriving or building for a moment. A moment, because the last
+  // file landing and its shaders being asked for are a frame or two apart, and because a map
+  // with nothing to stream never reaches 100% at all.
+  const quiet = !active && !warming.busy && !waiting;
+  useEffect(() => {
+    if (!quiet || done) return;
+    const t = window.setTimeout(() => setDone(true), progress >= 100 ? 350 : 1500);
     return () => window.clearTimeout(t);
-  }, [active, done]);
-  if (done || (!active && progress >= 100)) return null;
+  }, [quiet, done, progress]);
+  if (done) return null;
+  // The bar: the files are the first two thirds, the shaders the rest.
+  const built = warming.total ? warming.ready / warming.total : 0;
+  const bar = warming.busy ? 66 + 34 * built : Math.min(66, progress * 0.66);
   return (
     <div className="et-curtain" role="status">
       <div>Setting the scene…</div>
       <div className="et-curtain-bar">
-        <i style={{ width: `${Math.max(4, Math.round(progress))}%` }} />
+        <i style={{ width: `${Math.max(4, Math.round(bar))}%` }} />
       </div>
     </div>
   );
@@ -323,6 +342,8 @@ export default function EngineTable() {
     lastTurn.current = ref;
   }, [data?.active_token_ref]);
   const [help, setHelp] = useState(false);
+  // The map whose party has been set down: the curtain waits for it, since the figures are the last to land.
+  const [partyOn, setPartyOn] = useState<string | null>(null);
   const [homeNonce, setHomeNonce] = useState(0);
   const [focus, setFocus] = useState<{ at: THREE.Vector3; nonce: number } | null>(null);
   const lastClick = useRef<{ t: number; p: THREE.Vector3 } | null>(null);
@@ -641,7 +662,7 @@ export default function EngineTable() {
         </div>
       )}
       <TitleCard title={data.title} />
-      <LoadingCurtain />
+      <LoadingCurtain key={map.id} waiting={partyOn !== map.id && !err} />
       {err && (
         <div className="et-fail" role="alert">
           <div>This screen couldn&rsquo;t build the 3D scene.</div>
@@ -652,7 +673,11 @@ export default function EngineTable() {
         </div>
       )}
       <Canvas
-        key={`${map.id}-${fast ? "fast" : "full"}`}
+        // One canvas for the whole sitting: a floor change swaps the scene inside it, so the figures and
+        // shaders the graphics card already holds stay put. Only a change of quality starts it over.
+        key={fast ? "fast" : "full"}
+        // A layer of its own, so the name labels the scene floats over itself stay under the curtain and the HUD.
+        style={{ zIndex: 0 }}
         shadows={fast ? false : { type: THREE.VSMShadowMap }}
         dpr={fast ? 1 : [1, 1.5]}
         gl={{ antialias: false, powerPreference: "high-performance" }}
@@ -668,10 +693,16 @@ export default function EngineTable() {
       >
         <SceneBoundary onError={(e) => setErr(e.message)}>
           <QualityContext.Provider value={quality}>
-          {!fast && <FpsProbe onSlow={() => { if (!fastChosen.current) setFast(true); }} />}
-          <Suspense fallback={null}>
+          <Warmer />
+          {!fast && <FpsProbe key={map.id} onSlow={() => { if (!fastChosen.current) setFast(true); }} />}
+          <Suspense key={map.id} fallback={null}>
             <MapScene map={map} painted={painted} grid={grid && !map.free} target={dest} darkness={data.darkness} fog={fog} weather={data.weather} onFloorClick={onFloorClick} revealedExits={data.revealed_exits ?? []}>
-              <Party map={map} projection={data} fog={fog} fx={fx} onFxDone={dropFx} labels={labels} />
+              {/* The figures are the biggest files. In a boundary of their own the room does not wait on them,
+                  and is not built over again each time one lands. */}
+              <Suspense fallback={null}>
+                <Party map={map} projection={data} fog={fog} fx={fx} onFxDone={dropFx} labels={labels} />
+                <Arrived onArrive={() => setPartyOn(map.id)} />
+              </Suspense>
               {pings.map((p) => (
                 <Ping key={p.id} at={p.at} onDone={() => dropPing(p.id)} />
               ))}
@@ -688,6 +719,7 @@ export default function EngineTable() {
           mouseButtons={{ LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.PAN }}
           makeDefault
         />
+        <CameraHome id={map.id} home={{ eye, look }} />
         <CameraKeys home={{ eye, look }} homeNonce={homeNonce} />
         <Director
           at={active?.cell ?? null}

@@ -1121,6 +1121,24 @@ export default function SessionHud() {
   const isAdmin = useAuthStore((s) => s.profile?.is_admin ?? false);
   const uses3d = useHudPrefs((s) => s.uses3d) && isAdmin;
   const setUses3d = useHudPrefs((s) => s.setUses3d);
+  // The 3D table's slowest part is fetching the party's figures. On a screen that has opened it before,
+  // fetch them quietly while the DM is still setting up, so the table opens from the browser's own cache.
+  const figureUrls = party.map((pc) => pc.model_url).filter((u): u is string => !!u).join("\n");
+  useEffect(() => {
+    if (!uses3d || phone || !figureUrls) return;
+    const stop = new AbortController();
+    const wait = window.setTimeout(() => {
+      for (const url of figureUrls.split("\n")) {
+        fetch(url, { signal: stop.signal })
+          .then((r) => r.arrayBuffer())
+          .catch(() => undefined);
+      }
+    }, 2500);
+    return () => {
+      window.clearTimeout(wait);
+      stop.abort();
+    };
+  }, [uses3d, phone, figureUrls]);
   const round = storeRound;
 
   // Project a persisted SessionCombatant back to the loose Combatant shape

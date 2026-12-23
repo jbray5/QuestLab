@@ -215,6 +215,30 @@ right beside each other whatever their files say.
    still works, with **+ Party** or **Regroup** to line them up.)
 5. Fog if you want it: **☐ Fog** on, **👁 Reveal** around the party as they go.
 
+## How it loads (Plan 150)
+
+Opening the table has three slow parts, and the engine deals with each.
+
+- **Files.** The party's figures are the biggest. The HUD fetches them quietly while you set up,
+  on a screen that has opened the 3D table before, so the table opens from the browser's cache.
+  Keep a figure's file small: a 2048-pixel texture on every strap and buckle costs load time and
+  video memory and cannot be seen from table height.
+- **Shaders.** A browser builds a shader the first time something is drawn with it, with the page
+  frozen. `Warmer` (`frontend/src/engine/Warmer.tsx`) asks for them ahead of time so they are built
+  side by side: anything new is kept out of the picture until its shaders are ready. A new light
+  among things already drawn stops the picture until the whole scene is rebuilt for it. The
+  browser keeps built shaders, so a second visit to a floor is quicker than the first.
+- **Building the scene.** The ground plan, grass and leaf textures are worked out in the page.
+  The plan is kept per map, so it is worked out once, not once per arriving file.
+
+The curtain ("Setting the scene…") stays up until the files are in, the shaders are built and the
+party is standing. It comes back for each floor. The canvas itself is kept from floor to floor,
+so what the graphics card holds is not thrown away.
+
+Fast mode is chosen by `FpsProbe`, which times frames only after loading and shader builds have
+been quiet for four seconds, and leaves stalled frames out of the count. To measure a load:
+`?stats=1` puts the renderer on `window.__ql` (`gl.info.programs.length` is the shader count).
+
 ## Honest limits, today
 
 - Figures walk in straight lines and through walls or furniture — pathing

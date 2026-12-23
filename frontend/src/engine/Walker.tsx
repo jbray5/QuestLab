@@ -75,6 +75,9 @@ const RUN_FROM = 3.5; // cells: farther than this, and the figure runs if it can
 const TOPPLE_S = 0.55;
 
 type Mode = "idle" | "walk" | "run" | "hit" | "death" | "slash" | "cast" | "shoot" | "sit";
+/** Seconds of drawn frames a held pose is given to arrive before the mixer rests. */
+const SETTLE_S = 1.5;
+
 /** One-shot clips that return to standing when they end. */
 const ONE_SHOT: Mode[] = ["hit", "slash", "cast", "shoot"];
 
@@ -194,8 +197,10 @@ export function Walker({
   const adornRef = useRef<THREE.Group>(null);
   // Fast mode: a figure with nothing to do holds its pose — a game piece until it is its turn.
   // The mixer still runs for a moment after any clip starts, so the pose it holds is the clip's, not the rig's rest.
+  // That moment is counted in frames actually drawn: a page busy unpacking the next model draws none,
+  // and a clock would run out with the figure still standing in its rest pose, arms out.
   const { fast } = useQuality();
-  const settledAt = useRef(0);
+  const settling = useRef(0);
   /** 0 standing, 1 on the floor — the topple, when there is no death clip. */
   const fallen = useRef(down ? 1 : 0);
   const firstDown = useRef(down);
@@ -212,7 +217,7 @@ export function Walker({
     if (fromEnd) next.time = next.getClip().duration;
     current.current = next;
     mode.current = name;
-    settledAt.current = performance.now() + 1500;
+    settling.current = SETTLE_S;
     return true;
   }, []);
 
@@ -277,7 +282,9 @@ export function Walker({
     const p = pos.current;
     if (!g) return;
     const busy = active || down || mode.current !== rest || !!swing.current || !!pendingHit.current || !!flinch.current || Math.hypot(cell.x - p.x, cell.z - p.z) > 0.08;
-    if (!(fast || still) || busy || performance.now() < settledAt.current) mixer.update(dt);
+    const unsettled = settling.current > 0;
+    if (unsettled) settling.current -= Math.min(dt, 0.05);
+    if (!(fast || still) || busy || unsettled) mixer.update(dt);
     if (pendingHit.current && performance.now() >= pendingHit.current.at) {
       const from = pendingHit.current.from;
       pendingHit.current = null;

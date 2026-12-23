@@ -1,39 +1,58 @@
+import { useProgress } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { useRef } from "react";
 
+import { useWarming } from "./warming";
+
 /**
- * Counts frames for a few seconds once the scene has settled and says so if
- * the machine is not keeping up (Plan 113). Renders nothing.
+ * Says so if the machine is not keeping up (Plan 113). Renders nothing.
+ *
+ * It measures the scene, not the load: it waits until nothing has been
+ * streaming in or having its shaders built for a while, and a frame that stalls (a model being unpacked, a
+ * shader being built) is left out of the count rather than read as a slow
+ * machine. A long download must never cost a fast machine its shadows.
  */
 export function FpsProbe({
   onSlow,
-  after = 3000,
-  span = 3000,
+  after = 4000,
+  span = 4000,
   threshold = 24,
 }: {
   onSlow: (fps: number) => void;
-  /** Milliseconds to ignore while things load. */
+  /** Milliseconds of quiet (nothing loading) before the count starts. */
   after?: number;
-  /** Milliseconds to count over. */
+  /** Milliseconds of running frames to count over. */
   span?: number;
   threshold?: number;
 }) {
-  const t0 = useRef<number | null>(null);
+  const arriving = useProgress((s) => s.active);
+  const building = useWarming().busy;
+  const loading = arriving || building;
+  const quiet = useRef(0);
+  const counted = useRef(0);
   const frames = useRef(0);
   const done = useRef(false);
-  useFrame(() => {
+  useFrame((_, dt) => {
     if (done.current) return;
-    const now = performance.now();
-    if (t0.current === null) {
-      t0.current = now;
+    const ms = dt * 1000;
+    if (loading) {
+      // Something is still arriving: start again once it has all landed.
+      quiet.current = 0;
+      counted.current = 0;
+      frames.current = 0;
       return;
     }
-    const t = now - t0.current;
-    if (t < after) return;
+    // A stalled frame is the page working, not the scene running.
+    if (ms > 250) return;
+    if (quiet.current < after) {
+      quiet.current += ms;
+      return;
+    }
     frames.current += 1;
-    if (t >= after + span) {
+    counted.current += ms;
+    if (counted.current >= span) {
       done.current = true;
-      const fps = frames.current / (span / 1000);
+      const fps = frames.current / (counted.current / 1000);
       if (fps < threshold) onSlow(fps);
     }
   });
