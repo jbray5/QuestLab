@@ -520,6 +520,34 @@ def login(db: DBSession, email: str, password: str) -> tuple[str, User]:
     return session_token.issue(user.email), user
 
 
+def renew(token: str) -> str:
+    """Trade an admin's live session token for a fresh one.
+
+    A session lasts 30 days and then asks for the password again. That is right
+    for a browser; it is a nuisance for the operator's own scripts, which hold a
+    token and no password. An admin may swap a token that is still valid for a
+    new one, so those scripts never lapse while they are in use. Nobody else
+    can, and an expired token cannot: the way back in is still the password.
+
+    Args:
+        token: The caller's session token, as sent in the Authorization header.
+
+    Returns:
+        A new session token for the same identity.
+
+    Raises:
+        ValueError: The token is missing, expired or not a session token.
+        PermissionError: The identity is not an admin.
+    """
+    claims = session_token.verify(token)
+    if claims is None:
+        raise ValueError("Your session expired. Sign in again.")
+    email = str(claims["sub"]).strip().lower()
+    if not is_admin(email):
+        raise PermissionError("Only an admin can renew a session.")
+    return session_token.issue(email)
+
+
 def touch_header_user(db: DBSession, email: str) -> None:
     """Ensure a users row exists for a trusted-header identity (best effort).
 
