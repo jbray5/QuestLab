@@ -1,7 +1,7 @@
 """Auth router (Plan 73) — sign in with Discord or Patreon, signed sessions.
 
 Public: ``/auth/providers``, ``/auth/{provider}/start``, ``/auth/{provider}/callback``.
-Signed-in: ``/auth/me``.
+Signed-in: ``/auth/me``; admins may ``/auth/renew`` a live session.
 """
 
 import os
@@ -15,7 +15,7 @@ from fastapi.responses import RedirectResponse
 from api.deps import DB, CurrentUser
 from domain.beta import InviteCheck
 from domain.user import AuthProviders, LoginRequest, SessionResponse, SignupRequest, UserRead
-from integrations import oauth
+from integrations import oauth, session_token
 from services import auth_service, beta_service
 
 router = APIRouter(tags=["auth"])
@@ -184,6 +184,32 @@ def me(db: DB, user: CurrentUser) -> UserRead:
     return auth_service.me(db, user)
 
 
+@router.post("/auth/renew", response_model=SessionResponse)
+def renew(request: Request, db: DB) -> SessionResponse:
+    """Swap an admin's live session token for a fresh 30-day one.
+
+    The token itself is the proof: a trusted header, the local-dev fallback and
+    the demo identity are not accepted here, in any auth mode.
+
+    Args:
+        request: The incoming request (for the Authorization header).
+        db: Database session.
+
+    Returns:
+        The new session token and profile.
+    """
+    bearer = request.headers.get("authorization", "")
+    token = bearer[7:].strip() if bearer.lower().startswith("bearer ") else ""
+    try:
+        fresh = auth_service.renew(token)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc))
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+    claims = session_token.verify(fresh) or {}
+    return SessionResponse(token=fresh, user=auth_service.me(db, str(claims.get("sub", ""))))
+
+
 @router.get("/auth/dev-token")
 def dev_token(db: DB, user: CurrentUser) -> dict:
     """Mint a session token for the trusted-header identity (local development only).
@@ -201,8 +227,6 @@ def dev_token(db: DB, user: CurrentUser) -> dict:
     """
     if auth_service.auth_mode() == "oauth" or not _is_dev():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not available.")
-    from integrations import session_token
-
     try:
         auth_service.touch_header_user(db, user)
         return {"token": session_token.issue(user), "id": str(uuid.uuid4())}
