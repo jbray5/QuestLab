@@ -96,7 +96,7 @@ export interface Deck {
 }
 
 /** The ways a raised floor can be furnished (Plan 149). */
-export const DRESSES = ["tavern", "armoury", "larder", "kitchen", "hall", "common", "garden"] as const;
+export const DRESSES = ["tavern", "armoury", "larder", "kitchen", "hall", "common", "garden", "commons", "quiet", "circle", "stones"] as const;
 export type Dress = (typeof DRESSES)[number];
 
 /** A way between heights (Plan 149): its centre line, its width, and the height at each end. */
@@ -146,6 +146,9 @@ export interface Lamp {
   /** Height above the floor it stands over. */
   y: number;
   colour?: string;
+  /** A second colour it breathes between. */
+  second?: string;
+  scale: number;
   hang: boolean;
 }
 
@@ -164,6 +167,8 @@ export interface Hollow {
   /** How far above the ground its floor stands. */
   up: number;
   thick: number;
+  /** 0 a whole wall; above it, a wall woven of crossing stems with gaps between. */
+  weave: number;
   /** How square its plan is: 2 is an ellipse, higher fills the corners. */
   corners: number;
   /** Openings that let the daylight in. */
@@ -283,6 +288,8 @@ export interface MapDef {
   dusk?: boolean;
   /** The camera comes down through the leaves when the map first opens. */
   arrive?: boolean;
+  /** Where a party coming from another floor arrives, as a picture point. */
+  landing?: [number, number];
 }
 
 /** Is a picture point inside an outline? (Even-odd; the outline closes itself.) */

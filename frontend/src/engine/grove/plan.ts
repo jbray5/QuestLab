@@ -108,6 +108,11 @@ function buildPlan(map: MapDef, plan: Uint8ClampedArray | null, mw: number, mh: 
     fillOutline(earth, mw, mh, d.pts, 0.95);
     fillOutline(shade, mw, mh, d.pts, Math.min(1, 0.45 + d.h * 0.12));
   }
+  if (map.light === "torches") {
+    earth.fill(1);
+    leaf.fill(0);
+    shade.fill(0.6);
+  }
   const wall = map.hollow?.boards ? wallPlan(map) : null;
   if (wall) {
     const ring: [number, number][] = [];

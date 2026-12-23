@@ -9,8 +9,9 @@ import { mergeGeometries, outlineCentre, wallPlan, wallPoint } from "./geom";
 import { grove, rnd } from "./shader";
 
 /**
- * What a raised floor is furnished as (Plan 149): a tavern, an armoury, a
- * larder, a kitchen, a hall, a common room, a garden.
+ * What a floor is furnished as (Plan 149): a tavern, an armoury, a larder, a
+ * kitchen, a hall, a common room, a garden, a great commons, somewhere quiet,
+ * a ring kept for high days.
  *
  * Everything here is turned and joined from plain shapes in the browser and
  * merged into five meshes a floor, so a furnished room costs five draw calls
@@ -298,6 +299,72 @@ function feast(l: number): Part[] {
 
 // ── laying a room out ──────────────────────────────────────────────────────
 
+/** A bed for the night: a blanket on the floor along z, and a roll for the head. */
+function bedroll(c: string): Part[] {
+  return [P("plain", box(0.7, 0.06, 1.8), c), P("plain", cyl(0.11, 0.11, 0.62, 0, 8).rotateZ(Math.PI / 2).translate(0.31, 0.11, -0.72), SACK), P("plain", ball(0.2, 1, 0.9, 0.8, 0.1, 0.2, 0.75), "#6b5a3e")];
+}
+
+/** A slate on an easel, to teach from. */
+function slate(): Part[] {
+  return [
+    P("wood", box(0.05, 1.7, 0.05, -0.45, 0, 0.12), DARK),
+    P("wood", box(0.05, 1.7, 0.05, 0.45, 0, 0.12), DARK),
+    P("wood", box(0.05, 1.6, 0.05, 0, 0, -0.25), DARK),
+    P("wood", box(1.2, 0.9, 0.05, 0, 0.75, 0.14), OAK),
+    P("plain", box(1.08, 0.78, 0.02, 0, 0.81, 0.175), "#2b332f"),
+  ];
+}
+
+const book = (c: string): Part[] => [P("plain", box(0.2, 0.05, 0.27), c), P("plain", box(0.18, 0.035, 0.25, 0.005, 0.008), WAX)];
+
+/** A desk where the place's business is done: ledgers, a candle, a seat behind. */
+function desk(): Part[] {
+  return [...longTable(1.5, 0.75), ...shift(book("#5d2a22"), -0.4, 0.76, 0.05, 0.2), ...shift(book("#2f4a3a"), -0.36, 0.81, 0.07, -0.3), ...shift(book("#2f3f5e"), 0.1, 0.76, -0.1, 1.2), ...shift(candle(), 0.55, 0.76, 0.1), ...shift(jar("#3a3a44"), 0.4, 0.76, -0.2), ...shift(stool(), 0, 0, -0.7)];
+}
+
+/** A stone worn smooth, to sit by. */
+function stone(s = 1): Part[] {
+  return [P("plain", ball(0.34 * s, 1.2, 0.62, 0.95, 0, 0.17 * s, 0), "#7f8378")];
+}
+
+const mat = (c: string): Part[] => [P("plain", cyl(0.36, 0.36, 0.03, 0, 14), c), P("plain", cyl(0.27, 0.27, 0.036, 0, 14), "#c9b98f")];
+
+/** A bowl of coals on three legs. */
+function fireBowl(): Part[] {
+  return [
+    P("metal", lathe([[0, 0.5], [0.28, 0.5], [0.42, 0.72], [0.4, 0.74], [0.26, 0.54], [0, 0.54]], 12), IRON),
+    ...[0, 2.1, 4.2].map((a) => P("metal", cyl(0.025, 0.025, 0.56, 0, 5).translate(Math.cos(a) * 0.2, 0, Math.sin(a) * 0.2), IRON)),
+    P("glow", ball(0.2, 1, 0.45, 1, 0, 0.66, 0), EMBER),
+    P("glow", ball(0.1, 1, 1.5, 1, 0, 0.76, 0), FLAME),
+  ];
+}
+
+/** A tall post with a garland looped from it: the mark of a place kept for high days. */
+function garlandPost(): Part[] {
+  const out: Part[] = [P("wood", cyl(0.07, 0.05, 2.3, 0, 7), DARK), P("plain", ball(0.11, 1, 1, 1, 0, 2.36, 0), BRASS)];
+  for (let i = 0; i < 7; i++) out.push(P("plain", ball(0.09, 1.3, 0.8, 1.3, Math.sin(i * 2.4) * 0.12, 2.15 - i * 0.2, Math.cos(i * 2.4) * 0.12), i % 3 === 0 ? "#c7633d" : i % 3 === 1 ? LEAF : "#d7b24a"));
+  return out;
+}
+
+/** A tall stone set on end, each one its own shape. */
+function standingStone(seed: number): Part[] {
+  const h = 1.5 + rnd(seed, 61) * 0.9;
+  const g = new THREE.CylinderGeometry(0.16 + rnd(seed, 62) * 0.06, 0.3 + rnd(seed, 63) * 0.08, h, 6, 3).translate(0, h / 2, 0);
+  const at = g.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < at.count; i++) {
+    const y = at.getY(i) / h;
+    at.setX(i, at.getX(i) * (0.85 + 0.3 * rnd(seed * 31 + Math.round(y * 3), 64)) + y * y * (rnd(seed, 65) - 0.5) * 0.3);
+    at.setZ(i, at.getZ(i) * (0.6 + 0.25 * rnd(seed * 37 + Math.round(y * 3), 66)));
+  }
+  g.computeVertexNormals();
+  return [P("plain", g, seed % 2 ? "#3a3d38" : "#454942")];
+}
+
+/** A low round plinth of fitted stone, stepped once. */
+function plinth(): Part[] {
+  return [P("plain", cyl(1.0, 0.95, 0.22, 0, 16), "#3a3d38"), P("plain", cyl(0.62, 0.58, 0.24, 0.22, 14), "#454942")];
+}
+
 interface Room {
   cx: number;
   cz: number;
@@ -419,6 +486,64 @@ const LAYOUT: Record<Dress, (room: Room) => void> = {
     against(room, 0.1, 0.4, () => jar(), 0.3);
     room.lit.push([t[0], room.h + 0.95 * M, t[1]]);
   },
+  // The great room where a whole place does its living: cooking in one quarter, a class in
+  // another, its business at the back, travellers' beds by the door, a table in the middle.
+  commons(room) {
+    const fire = against(room, 0.3, 0.75, oven, 0.7) ? 0.3 : 0.26;
+    against(room, 0.22, 0.7, oven, 0.7);
+    against(room, 0.38, 0.55, () => [...longTable(1.6, 0.7), ...onTable([bowl(), loaf(), jar(), bowl(), plate(), loaf(), jar("#8a8f7a")], 0.55, 0.76)], 0.6, Math.PI / 2);
+    inside(room, 0.3, 0.62, [...cauldron(), ...shift(firewood(), 0.9, 0, 0.2)]);
+    // The class: a slate with its back to the wall and three benches before it.
+    against(room, -0.3, 0.4, slate, 0.5);
+    for (const far of [0.72, 0.6, 0.48]) inside(room, -0.3, far, bench(1.5), Math.PI / 2);
+    // The place's business: a desk between two banners.
+    against(room, 0, 0.85, desk, 0.6);
+    against(room, 0.07, 0.3, () => banner("#2f5a3a"), 0.3);
+    against(room, -0.07, 0.3, () => banner("#7a5a2a"), 0.3);
+    against(room, -0.13, 0.4, () => shelves(1.2, 3, (i) => (i % 3 === 0 ? jar("#3a3a44") : book(i % 2 ? "#5d2a22" : "#2f3f5e"))), 0.5);
+    // Travellers: beds along the wall by the door, their packs beside them.
+    for (const turn of [0.4, -0.41, -0.35]) against(room, turn, 0.6, () => [...bedroll(turn > 0 ? "#6f4a3a" : "#4a5a6f"), ...shift(sack(), 0.6, 0, 0.3)], 0.6);
+    // And where people meet: a table in the middle, on a rug.
+    const t = inside(room, 0.5, 0.05, [...rug(3.4, 3.4, "#2f5a3a"), ...roundTable(0.75), ...onTable([mug(), bowl(), candle(), mug(STEEL), plate(), bottle(), mug()], 0.7)]);
+    for (let i = 0; i < 6; i++) stand(room, stool(), t[0] + Math.cos(i * 1.05 + 0.3) * 1.15 * M, t[1] + Math.sin(i * 1.05 + 0.3) * 1.15 * M, i);
+    const a = room.back + fire * Math.PI * 2;
+    const d = room.reach(a) - 0.75 * M;
+    room.lit.push([room.cx + Math.sin(a) * d, room.h + 0.6 * M, room.cz + Math.cos(a) * d]);
+  },
+  // Somewhere to be still: mats round a stone, a little green, one flame.
+  quiet(room) {
+    const c = inside(room, 0, 0.3, [...stone(1.2), ...shift(candle(), 0.3, 0, 0.35), ...shift(bowl(), -0.35, 0, 0.3)]);
+    for (let i = 0; i < 4; i++) stand(room, mat(i % 2 ? "#6a7f8a" : "#8a6a5a"), c[0] + Math.cos(i * 1.2 + 2.2) * 1.25 * M, c[1] + Math.sin(i * 1.2 + 2.2) * 1.25 * M, i);
+    against(room, 0.12, 0.34, () => planter(1, 1.0), 0.5);
+    against(room, -0.12, 0.34, () => planter(2, 1.0), 0.5);
+    against(room, 0.32, 0.3, () => stone(0.8), 0.3);
+    against(room, -0.32, 0.3, () => [...jar("#7d8a6a"), ...shift(candle(), 0.3, 0, 0)], 0.3);
+    room.lit.push([c[0], room.h + 0.5 * M, c[1]]);
+  },
+  // A floor kept for high days and otherwise left alone: a fire bowl, a ring of garlanded posts.
+  circle(room) {
+    const c = inside(room, 0, 0, fireBowl());
+    const far = Math.min(room.reach(room.back), room.reach(room.back + Math.PI / 2)) / M;
+    for (let i = 0; i < 6; i++) stand(room, garlandPost(), c[0] + Math.cos(i * 1.047 + 0.5) * far * 0.8 * M, c[1] + Math.sin(i * 1.047 + 0.5) * far * 0.8 * M, i);
+    against(room, 0.12, 0.3, () => bench(1.5), 0.5, Math.PI / 2);
+    against(room, -0.12, 0.3, () => bench(1.5), 0.5, Math.PI / 2);
+    against(room, 0.5, 0.5, () => [...keg(), ...shift(crate(0.45), 0.8, 0, 0)], 0.6);
+    room.lit.push([c[0], room.h + 0.8 * M, c[1]]);
+  },
+  // A ring of standing stones round a plinth, with what people leave there.
+  stones(room) {
+    const c = inside(room, 0, 0, plinth());
+    const far = Math.min(room.reach(room.back), room.reach(room.back + Math.PI / 2), 3.4) * 0.82;
+    for (let i = 0; i < 7; i++) {
+      const a = room.back + ((i + 0.5) / 7) * Math.PI * 2;
+      stand(room, standingStone(i + 3), c[0] + Math.sin(a) * far, c[1] + Math.cos(a) * far, a + rnd(i, 67));
+      const near = far * 0.52;
+      stand(room, i % 2 ? [...candle(), ...shift(candle(), 0.14, 0, 0.06)] : [...bowl(), ...shift(candle(), 0.2, 0, -0.05)], c[0] + Math.sin(a + 0.3) * near, c[1] + Math.cos(a + 0.3) * near, a);
+    }
+    for (const turn of [0.42, 0.5, 0.58]) inside(room, turn, Math.min(0.5, (far * 1.3) / Math.max(0.1, room.reach(room.back + turn * Math.PI * 2))), mat(turn === 0.5 ? "#5a4a6a" : "#6a6a5a"));
+    against(room, 0.3, 0.5, () => [...barrel(), ...shift(crate(0.45), 0.7, 0, 0.05), ...shift(jar("#3a3a44"), 0.5, 0.45, 0.05)], 0.5);
+    against(room, -0.28, 0.5, () => [...sack(), ...shift(sack(), 0.5, 0, 0.1, 0.6), ...shift(barrel(), -0.7, 0, 0)], 0.5);
+  },
   garden(room) {
     against(room, 0.1, 0.34, () => planter(1), 0.5);
     against(room, -0.1, 0.34, () => planter(2), 0.5);
@@ -429,11 +554,11 @@ const LAYOUT: Record<Dress, (room: Room) => void> = {
   },
 };
 
-function build(map: MapDef, deck: Deck, dress: Dress, index: number) {
+function build(map: MapDef, deck: Deck, dress: Dress, index: number, entry?: [number, number]) {
   const corners = deck.pts.map(([u, v]) => toWorld(map, u, v));
   const [cx, cz] = outlineCentre(map, deck.pts);
-  const landings = (map.spans ?? []).flatMap((s) => [s.pts[0], s.pts[s.pts.length - 1]]).map(([u, v]) => toWorld(map, u, v));
-  const near = landings.filter(([x, z]) => Math.hypot(x - cx, z - cz) < 6).sort((a, b) => Math.hypot(a[0] - cx, a[1] - cz) - Math.hypot(b[0] - cx, b[1] - cz))[0];
+  const landings = [...(map.spans ?? []).flatMap((s) => [s.pts[0], s.pts[s.pts.length - 1]]), ...(map.hollow?.doors ?? []).map((d): [number, number] => [d.u, d.v])].map(([u, v]) => toWorld(map, u, v));
+  const near = entry ?? landings.filter(([x, z]) => Math.hypot(x - cx, z - cz) < 6).sort((a, b) => Math.hypot(a[0] - cx, a[1] - cz) - Math.hypot(b[0] - cx, b[1] - cz))[0];
   // People come in by the nearest landing, or from the middle of the map: the room's back is the other way.
   const door = near ?? [0, 0];
   const back = Math.atan2(cx - door[0], cz - door[1]);
@@ -474,9 +599,9 @@ function Glow({ at }: { at: [number, number, number] }) {
   return <pointLight ref={light} position={at} color="#ffb36a" distance={5} decay={1.6} intensity={0.5} />;
 }
 
-function Dressed({ map, deck, dress, index }: { map: MapDef; deck: Deck; dress: Dress; index: number }) {
+function Dressed({ map, deck, dress, index, entry }: { map: MapDef; deck: Deck; dress: Dress; index: number; entry?: [number, number] }) {
   const wood = usePbr("deck", [1, 1]);
-  const made = useMemo(() => build(map, deck, dress, index), [map, deck, dress, index]);
+  const made = useMemo(() => build(map, deck, dress, index, entry), [map, deck, dress, index, entry]);
   useEffect(
     () => () => {
       for (const g of [made.wood, made.plain, made.metal, made.glaze, made.glow]) g?.dispose();
@@ -533,10 +658,12 @@ function hallFloor(map: MapDef): Deck | null {
 /** Every furnished floor on the map. */
 export function Dressing({ map }: { map: MapDef }) {
   const hall = useMemo(() => hallFloor(map), [map]);
+  // The great room is furnished from where a party arrives in it, when the map says where that is.
+  const entry = useMemo(() => (map.landing ? toWorld(map, map.landing[0], map.landing[1]) : undefined), [map]);
   return (
     <>
       {(map.decks ?? []).map((d, i) => (d.dress ? <Dressed key={i} map={map} deck={d} dress={d.dress} index={i} /> : null))}
-      {hall && map.hollow?.dress && <Dressed map={map} deck={hall} dress={map.hollow.dress} index={90} />}
+      {hall && map.hollow?.dress && <Dressed map={map} deck={hall} dress={map.hollow.dress} index={90} entry={entry} />}
     </>
   );
 }

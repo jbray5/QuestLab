@@ -57,16 +57,19 @@ interface Column {
   ox: number;
   oz: number;
   top: number;
+  /** How much of the wall's swell a room this size can carry: a small room keeps a plainer wall. */
+  fit: number;
 }
 
 function columns(plan: WallPlan, hollow: Hollow): Column[] {
+  const fit = Math.min(1, Math.max(0.2, Math.pow(Math.min(plan.a, plan.b) / 4.3, 2)));
   return Array.from({ length: AROUND + 1 }, (_, i) => {
     const angle = ((i % AROUND) / AROUND) * Math.PI * 2;
     const [x, z] = wallPoint(plan, angle);
     const d = Math.hypot(x - plan.ox, z - plan.oz) || 1;
     // A cut wall is not cut level.
     const top = hollow.h + (hollow.thick > 0 ? 0.4 * (noise2(angle * 5, 1.3, 5) - 0.5) : 0);
-    return { angle, x, z, ox: (x - plan.ox) / d, oz: (z - plan.oz) / d, top };
+    return { angle, x, z, ox: (x - plan.ox) / d, oz: (z - plan.oz) / d, top, fit };
   });
 }
 
@@ -74,7 +77,7 @@ function columns(plan: WallPlan, hollow: Hollow): Column[] {
 const heightAt = (c: Column, j: number) => -0.3 + (c.top + 0.3) * Math.pow(j / RINGS, 1.5);
 const heightOut = (up: number) => (c: Column, j: number) => -up - 0.3 + (c.top + up + 0.3) * Math.pow(j / RINGS, 1.25);
 const inner = (c: Column, y: number) => {
-  const k = inset(c.angle, Math.max(0, y));
+  const k = inset(c.angle, Math.max(0, y)) * c.fit;
   return new THREE.Vector3(c.x - c.ox * k, y, c.z - c.oz * k);
 };
 const outer = (c: Column, y: number, thick: number, up: number) => {
@@ -182,6 +185,48 @@ function cutGeometry(cols: Column[], thick: number, up: number): THREE.BufferGeo
   return g;
 }
 
+/**
+ * A wall woven of great stems: two families that lean opposite ways and cross,
+ * one passing outside the other, with the day showing between them. Nothing
+ * stands in a doorway, and a stem that would lean across one goes straight up.
+ */
+function stemsGeometry(cols: Column[], doors: Doorway[], hollow: Hollow): THREE.BufferGeometry | null {
+  let round = 0;
+  for (let i = 0; i < AROUND; i++) round += Math.hypot(cols[i + 1].x - cols[i].x, cols[i + 1].z - cols[i].z);
+  const count = Math.max(8, Math.round(round / (0.5 + 0.8 * hollow.weave)));
+  const parts: THREE.BufferGeometry[] = [];
+  const N = 10;
+  for (let s = 0; s < count; s++) {
+    const base = ((s + 0.6 * rnd(s, 201)) / count) * AROUND;
+    if (openOver(doors, base) > 0) continue;
+    const dir = (s >> 1) % 2 ? 1 : -1;
+    const path = (lean: number): THREE.Vector3[] | null => {
+      const pts: THREE.Vector3[] = [];
+      for (let k = 0; k <= N; k++) {
+        const t = k / N;
+        const y = -hollow.up - 0.35 + (hollow.h + hollow.up + 0.7) * t;
+        const ci = base + lean * t * t * (3 - 2 * t);
+        const open = openOver(doors, ci);
+        if (open > 0 && y > -0.1 && y < open + 0.25) return null;
+        const c = cols[((Math.round(ci) % AROUND) + AROUND) % AROUND];
+        // Spread at the foot, through the wall's thickness one side or the other, and in over the room as it climbs.
+        const foot = (0.5 + 0.7 * rnd(s, 204)) * Math.exp(-(y + hollow.up + 0.35) / 0.9);
+        const k2 = hollow.thick * (0.5 + dir * 0.36 * Math.sin(t * Math.PI)) + foot - 1.1 * Math.pow(t, 3) + 0.25 * (noise2(s * 3.1, t * 2.2, 14) - 0.5);
+        pts.push(new THREE.Vector3(c.x + c.ox * k2, y, c.z + c.oz * k2));
+      }
+      return pts;
+    };
+    // One in four is a great stem; the rest are the lesser ones that cross between them.
+    const great = s % 4 === 0;
+    const reach = (AROUND / count) * (great ? 0.5 + 0.6 * rnd(s, 202) : 1.0 + 1.3 * rnd(s, 202));
+    const pts = path(dir * reach) ?? path(dir * reach * 0.4) ?? path(0);
+    if (!pts) continue;
+    const r = great ? 0.36 + 0.2 * rnd(s, 203) : 0.12 + 0.13 * rnd(s, 203);
+    parts.push(limbGeometry(pts, r, r * 0.4, { radial: 9, grain: 1.6, seed: 300 + s, knots: 0.12, closed: true }));
+  }
+  return parts.length ? mergeGeometries(parts) : null;
+}
+
 /** The lip of each doorway: one thick arch of living wood through the wall's thickness. */
 function lipGeometry(cols: Column[], doors: Doorway[], thick: number, up: number): THREE.BufferGeometry | null {
   const parts = doors.map((d, index) => {
@@ -273,13 +318,19 @@ export function GreatWall({ map, hollow, onClick }: { map: MapDef; hollow: Hollo
     const doors = doorways(map, hollow, cols);
     const thick = hollow.thick;
     const up = hollow.up;
-    const wall = faceGeometry(cols, doors, inner, heightAt, false);
+    const woven = hollow.weave > 0;
+    const wall = woven ? null : faceGeometry(cols, doors, inner, heightAt, false);
     const outside: THREE.BufferGeometry[] = [];
-    if (thick > 0) outside.push(faceGeometry(cols, doors, (c, y) => outer(c, y, thick, up), heightOut(up), true));
+    if (woven) {
+      const stems = stemsGeometry(cols, doors, hollow);
+      if (stems) outside.push(stems);
+    } else if (thick > 0) outside.push(faceGeometry(cols, doors, (c, y) => outer(c, y, thick, up), heightOut(up), true));
+    // Under the ground there is no outside to see between the stems: earth stands behind them.
+    const earth = woven && map.light === "torches" ? faceGeometry(cols, doors, (c, y) => outer(c, y, Math.max(thick, 0.6), up), heightOut(up), true) : null;
     const lips = thick > 0 ? lipGeometry(cols, doors, thick, up) : null;
     if (lips) outside.push(lips);
     const trunk = outside.length ? mergeGeometries(outside) : null;
-    const cut = thick > 0 ? cutGeometry(cols, thick, up) : null;
+    const cut = thick > 0 && !woven ? cutGeometry(cols, thick, up) : null;
     const { glass, lip } = windows(cols, plan, hollow);
     const floor = hollow.boards ? fan(plan, cols, 0.035, 0.4) : null;
     const roof = hollow.roof ? fan(plan, cols, hollow.h + 0.05, thick + 0.3) : null;
@@ -290,21 +341,23 @@ export function GreatWall({ map, hollow, onClick }: { map: MapDef; hollow: Hollo
     const dim = <T extends THREE.Material>(m: T) => (hollow.roof ? shade(m, 0.22) : m);
     const mats = {
       wood: seeThrough(dim(moss(barked("#a69c8f"), hollow.roof ? 0.15 : 0.45)), see),
-      trunk: seeThrough(moss(barked("#a69c8f"), 0.5), see),
+      // A woven wall is seen from inside as much as from out: half in the room's shade.
+      trunk: seeThrough(woven && hollow.roof ? shade(moss(barked("#a69c8f"), 0.4), 0.5) : moss(barked("#a69c8f"), 0.5), see),
       cut: seeThrough(new THREE.MeshStandardMaterial({ map: wood.map, normalMap: wood.normalMap, roughness: 0.9, side: THREE.DoubleSide, color: "#b08e66" }), see),
       dark: seeThrough(new THREE.MeshStandardMaterial({ color: "#17110d", roughness: 1, side: THREE.DoubleSide }), see),
+      earth: seeThrough(new THREE.MeshStandardMaterial({ normalMap: bark.normalMap, normalScale: new THREE.Vector2(1.4, 1.4), color: "#2b2019", roughness: 1, side: THREE.DoubleSide }), see),
       sky: seeThrough(new THREE.MeshStandardMaterial({ color: "#000000", emissive: DAY.clone(), emissiveIntensity: 0.9, roughness: 1, side: THREE.DoubleSide, fog: false }), see),
       // Boards worn dark by a great many feet.
       floor: dim(new THREE.MeshStandardMaterial({ map: wood.map, normalMap: wood.normalMap, roughnessMap: wood.roughnessMap, roughness: 0.82, color: "#8f7a66" })),
       // Never drawn: it is only there to keep the sun off the room.
       roof: new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide }),
     };
-    return { wall, trunk, cut, glass, lip, floor, roof, mats };
+    return { wall, trunk, earth, cut, glass, lip, floor, roof, mats };
   }, [map, hollow, bark, wood]);
   useEffect(
     () => () => {
       if (!built) return;
-      for (const g of [built.wall, built.trunk, built.cut, built.glass, built.lip, built.floor, built.roof]) g?.dispose();
+      for (const g of [built.wall, built.trunk, built.earth, built.cut, built.glass, built.lip, built.floor, built.roof]) g?.dispose();
       Object.values(built.mats).forEach((m) => m.dispose());
     },
     [built],
@@ -325,8 +378,9 @@ export function GreatWall({ map, hollow, onClick }: { map: MapDef; hollow: Hollo
   };
   return (
     <group position={[0, hollow.up, 0]}>
-      <mesh geometry={built.wall} material={built.mats.wood} receiveShadow />
+      {built.wall && <mesh geometry={built.wall} material={built.mats.wood} receiveShadow />}
       {built.trunk && <mesh geometry={built.trunk} material={built.mats.trunk} castShadow={hollow.roof} receiveShadow />}
+      {built.earth && <mesh geometry={built.earth} material={built.mats.earth} />}
       {built.cut && <mesh geometry={built.cut} material={built.mats.cut} receiveShadow />}
       {built.lip && <mesh geometry={built.lip} material={built.mats.dark} />}
       {built.glass && <mesh ref={panes} geometry={built.glass} material={built.mats.sky} />}

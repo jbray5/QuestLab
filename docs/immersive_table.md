@@ -123,10 +123,33 @@ A scene with a `hollow` is not a place with a tree on it: it is a tree.
   floor's edge; it ends in leaf past the far side. A bridge with `cover` is a
   hollow branch you walk through, cut open the same way as the hall.
 - **Furnished.** `dress` on a floor (or on the hall) furnishes it: `tavern`,
-  `armoury`, `larder`, `kitchen`, `hall`, `common`, `garden`. Props only, no
-  words: nothing is labelled.
+  `armoury`, `larder`, `kitchen`, `hall`, `common`, `garden`, `commons` (a
+  whole place's living room: stoves, a class, a desk, beds, a table), `quiet`
+  (mats round a stone), `circle` (a fire bowl in a ring of garlanded posts) and
+  `stones` (standing stones round a plinth). Props only, no words: nothing is
+  labelled. The hall is furnished facing where a party arrives (`landing`).
+- **A woven wall.** `hollow.weave` (0 to 1) makes the wall a weave of great
+  stems that cross, with gaps between them and leaves hanging in the gaps: a
+  room that is half indoors and half out. 0 is a whole wall.
+- **A small room** (a landing at a trunk's head, say) keeps a plainer wall: the
+  buttresses shrink with the room so they do not fill it.
 - **The curtain.** `canopy.curtain` hangs fronds to the ground round the edge of
   the map.
+- **A lamp of two colours.** A lamp with `second` breathes between its own
+  colour and that one, with bright motes rising from it and dark ones sinking;
+  `scale` makes it bigger than the rest (0.5 to 4). With `hang: false` it
+  stands on whatever is under it.
+- **Under the ground.** A built map whose `light` is `torches` has bare earth
+  and nothing growing, its lamps burn at full, and a woven wall has earth
+  standing behind the stems.
+
+### A flat picture from a built scene
+
+A floor that only exists as a scene still needs a picture for the 2D map. Open
+the 3D table with `?stats=1` and the renderer and scene are on `window.__ql`;
+a script can render one frame straight down through an orthographic camera the
+size of the sheet and save it. Take it bright: the table's darkness dial adds
+the night.
 
 ### Floors
 

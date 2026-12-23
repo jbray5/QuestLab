@@ -36,7 +36,8 @@ The bar Justin set for the look: not a cartoon and not a plain 3D tabletop. Tale
 - [x] Docs: immersive guide, data dictionary, SECURITY, ARCHITECTURE
 - [x] Second pass: a map that is the inside of one tree. `hollow` (a roofed hall in the trunk, raised with `up`, cut open toward the camera, dark and lamp-lit), floors `grown` on boughs, hollow-branch bridges (`cover`), furnished rooms (`dress`), a curtain of fronds (`canopy.curtain`)
 - [x] Floor walking: `TableMap.floors`, `table_service.party_to_floor`, `POST /play/{key}/table/floor`, `POST /table/{session_id}/floor`, the Floors list on the 3D table; 8 tests
-- [ ] Floors list on the flat (2D) player map
+- [x] Floors list on the flat (2D) player map
+- [x] Third pass: a woven wall (`hollow.weave`), four more furnishings (`commons`, `quiet`, `circle`, `stones`), a lamp of two colours (`second`, `scale`), lamp-lit built maps with bare earth; 5 more scene tests
 - [ ] Full gate (below)
 - [ ] Justin's review of the look, the platform heights and the two questions in Known limits
 - [ ] Arrival camera move (the scene field exists; the move is not built)
@@ -68,6 +69,9 @@ The bar Justin set for the look: not a cartoon and not a plain 3D tabletop. Tale
 | 2026-12-23 | Seeing into a roofed room | A real roof that fades; no roof | No drawn roof: an unseen one that only casts shadow, and the near wall cut to a rim | The table has to be visible from any angle. The room is still dark, because the sun and most of the sky's light are kept out of it |
 | 2026-12-23 | Who changes floors | DM only; any player, alone; any player, and the party follows | The party follows | One map is on the table for everyone, so a floor change is a change for everyone. Refused during a fight, and never to a hidden floor |
 | 2026-12-23 | Indoor lights | A light per candle; one per room | One fire's light per room, plus its lamps | Every point light is paid for by every lit surface; the hall went from 45 to 55 fps |
+| 2026-12-23 | A wall that is half open | Windows in a whole wall; a wall of separate stems | Stems | Windows still read as a closed room. Two families of stems leaning opposite ways, with leaves in the gaps, read as a place grown round a space |
+| 2026-12-23 | A lamp-lit built map | A new `light` value; reuse `torches` | Reuse `torches` | It already means "lit by what is in the room". On a built map it now also means bare earth and nothing growing |
+| 2026-12-23 | Pictures for floors that are only scenes | An in-app plan mode; a script against `?stats=1` | A script | It is a tool for making a picture, used rarely, and needs nothing the page does not already expose |
 | 2026-12-23 | Merge tonight | Merge; leave for review | Leave | Justin is asleep and this changes what a table link can do |
 
 ---

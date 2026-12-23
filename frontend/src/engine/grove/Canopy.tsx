@@ -185,6 +185,27 @@ function Leaves({ map, canopy, sheet }: { map: MapDef; canopy: Canopy; sheet: TH
       }
     }
 
+    // A woven wall is half leaf: fronds hang in the gaps between its stems.
+    const woven = map.hollow && map.hollow.weave > 0 ? wallPlan(map) : null;
+    if (woven && map.hollow) {
+      const hang = Math.round(24 + 30 * map.hollow.weave);
+      for (let j = 0; j < hang; j++) {
+        const i = 9000 + j;
+        const [wx, wz] = wallPoint(woven, ((j + rnd(i, 81)) / hang) * Math.PI * 2);
+        const top = map.hollow.up + map.hollow.h + 0.3 - rnd(i, 82) * 0.9;
+        const len = map.hollow.h * (0.3 + 0.4 * rnd(i, 83));
+        const wide = 0.9 + 0.7 * rnd(i, 84);
+        const yaw = rnd(i, 85) * Math.PI;
+        for (let leaf = 0; leaf < 2; leaf++) {
+          dummy.position.set(wx, top, wz);
+          dummy.rotation.set(0, yaw + (leaf * Math.PI) / 2, 0);
+          dummy.scale.set(wide, len, wide);
+          dummy.updateMatrix();
+          strandMats[i % 2].push(dummy.matrix.clone());
+        }
+      }
+    }
+
     const meshes: THREE.InstancedMesh[] = [];
     const mats: THREE.Material[] = [];
     sprays.forEach((tex, k) => {

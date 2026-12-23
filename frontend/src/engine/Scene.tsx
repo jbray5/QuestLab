@@ -97,7 +97,7 @@ export function MapScene({
   const bg = map.sky ?? (day ? (overcast ? "#0c0f14" : "#10141c") : "#05060a");
   const evening = dusk && darkness > 0.33 ? (map.eveningWeather ?? null) : null;
   const inTheAir = weather && weather !== "none" ? weather : (evening ?? map.weather ?? null);
-  const daylight = dusk ? groveLight(map, darkness, overcast).day : dim;
+  const daylight = dusk ? groveLight(map, darkness, overcast).day : day ? dim : 0;
   const shown = useMemo(() => visiblePart(map, fog), [map, fog]);
   const { fast } = useQuality();
   return (

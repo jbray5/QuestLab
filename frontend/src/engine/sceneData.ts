@@ -79,6 +79,7 @@ export type ScenePatch = Partial<
     | "eye"
     | "looks"
     | "arrive"
+    | "landing"
   >
 >;
 
@@ -149,7 +150,7 @@ export function readScene(raw: unknown): ScenePatch | null {
   });
   out.lamps = list<Lamp>(raw.lamps, 24, (l) => {
     const at = uv([l.u, l.v]);
-    return at ? { u: at[0], v: at[1], y: num(l.y, 0, 30) ?? 1.6, colour: colour(l.colour), hang: l.hang !== false } : null;
+    return at ? { u: at[0], v: at[1], y: num(l.y, 0, 30) ?? 1.6, colour: colour(l.colour), second: colour(l.second), scale: num(l.scale, 0.5, 4) ?? 1, hang: l.hang !== false } : null;
   });
   if (isObj(raw.canopy)) {
     const c = raw.canopy;
@@ -185,6 +186,7 @@ export function readScene(raw: unknown): ScenePatch | null {
       rz: num(h.rz, 2, 60) ?? undefined,
       h: num(h.h, 1.5, 40) ?? 18,
       up: num(h.up, 0, 20) ?? 0,
+      weave: num(h.weave, 0, 1) ?? 0,
       thick: num(h.thick, 0, 3) ?? 0,
       corners: num(h.corners, 2, 8) ?? 3.6,
       windows: Math.round(num(h.windows, 0, 24) ?? 0),
@@ -208,6 +210,7 @@ export function readScene(raw: unknown): ScenePatch | null {
     if (Object.keys(looks).length) out.looks = looks;
   }
   if (raw.arrive === true) out.arrive = true;
+  out.landing = uv(raw.landing) ?? undefined;
   // Drop what was not set, so the map's own defaults stand.
   for (const k of Object.keys(out) as (keyof ScenePatch)[]) if (out[k] === undefined) delete out[k];
   return out;

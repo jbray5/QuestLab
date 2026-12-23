@@ -40,13 +40,16 @@ function Ground({ map, around, onClick }: { map: MapDef; /** Only round the outs
   return (
     <>
       <ForestFloor map={map} plan={plan} sunk={around} onClick={onClick} />
-      <Undergrowth map={map} plan={plan} around={around} />
+      {/* Nothing grows where the only light is a lamp's. */}
+      {map.light !== "torches" && <Undergrowth map={map} plan={plan} around={around} />}
       {/* Photoscans from a CDN: the place stands without them if they will not come. */}
-      <Optional>
-        <Suspense fallback={null}>
-          <Plants map={map} plan={plan} around={around} />
-        </Suspense>
-      </Optional>
+      {map.light !== "torches" && (
+        <Optional>
+          <Suspense fallback={null}>
+            <Plants map={map} plan={plan} around={around} />
+          </Suspense>
+        </Optional>
+      )}
     </>
   );
 }

@@ -142,6 +142,45 @@ class TestShape:
         assert stored["hollow"]["doors"] == [{"u": 0.3, "v": 0.5, "w": 1.7, "h": 2.3}]
         assert stored["spans"][0]["cover"] is True
 
+    def test_a_room_walled_by_a_weave_of_stems_is_accepted(self):
+        """A great room on the ground whose wall is woven, furnished as a place's commons."""
+        woven = {
+            "hollow": {
+                "at": [0.5, 0.5],
+                "rx": 4.3,
+                "rz": 5,
+                "h": 4,
+                "weave": 0.55,
+                "dress": "commons",
+            },
+            "decks": [{"pts": [[0.1, 0.1], [0.2, 0.1], [0.2, 0.2]], "h": 1.2, "dress": "quiet"}],
+            "landing": [0.5, 0.6],
+        }
+        stored = MapScene.model_validate(woven).stored()
+        assert stored["hollow"]["weave"] == 0.55 and stored["hollow"]["dress"] == "commons"
+        assert stored["decks"][0]["dress"] == "quiet"
+
+    def test_a_lamp_of_two_colours_is_accepted(self):
+        """A lamp bigger than the rest that breathes between two colours, under a lamp-lit map."""
+        lit = {
+            "light": "torches",
+            "hollow": {"h": 3.3, "weave": 0.4, "roof": True, "dress": "stones"},
+            "lamps": [
+                {
+                    "u": 0.5,
+                    "v": 0.5,
+                    "y": 0.3,
+                    "colour": "#ffe6a8",
+                    "second": "#6a2cff",
+                    "scale": 2.2,
+                    "hang": False,
+                }
+            ],
+        }
+        stored = MapScene.model_validate(lit).stored()
+        assert stored["lamps"][0]["second"] == "#6a2cff" and stored["lamps"][0]["scale"] == 2.2
+        assert stored["hollow"]["dress"] == "stones"
+
     def test_an_empty_scene_stores_as_nothing(self):
         assert MapScene.model_validate({}).stored() == {}
 
@@ -159,6 +198,9 @@ class TestShape:
             {"lamps": [{"u": 0.5, "v": 0.5, "note": "a secret"}]},  # unknown keys are refused
             {"secret_door": [0.5, 0.5]},
             {"decks": [{"pts": [[0.1, 0.1], [0.2, 0.2], [0.3, 0.2]], "h": 1, "dress": "vault"}]},
+            {"hollow": {"h": 4, "weave": 3}},
+            {"lamps": [{"u": 0.5, "v": 0.5, "second": "purple"}]},
+            {"lamps": [{"u": 0.5, "v": 0.5, "scale": 40}]},
             {"hollow": {"h": 400}},
             {"hollow": {"h": 18, "up": 90}},
             {"hollow": {"h": 18, "doors": [{"u": 0.5, "v": 0.5, "leads_to": "x"}]}},

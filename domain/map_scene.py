@@ -22,7 +22,19 @@ Frac = Annotated[float, Field(ge=0.0, le=1.0)]
 UV = tuple[Frac, Frac]
 Colour = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
 Weather = Literal["fireflies", "embers", "dust", "rain", "snow"]
-Dress = Literal["tavern", "armoury", "larder", "kitchen", "hall", "common", "garden"]
+Dress = Literal[
+    "tavern",
+    "armoury",
+    "larder",
+    "kitchen",
+    "hall",
+    "common",
+    "garden",
+    "commons",
+    "quiet",
+    "circle",
+    "stones",
+]
 
 
 class _Part(BaseModel):
@@ -101,6 +113,9 @@ class SceneLamp(_Part):
     # Height above the floor it stands over, in squares.
     y: float = Field(default=1.6, ge=0.0, le=30.0)
     colour: Optional[Colour] = None
+    # A second colour it breathes between, and how many times the usual size it is.
+    second: Optional[Colour] = None
+    scale: float = Field(default=1.0, ge=0.5, le=4.0)
     # Hung from above on a cord, or standing on a post.
     hang: bool = True
 
@@ -154,6 +169,9 @@ class SceneHollow(_Part):
     # How far above the ground its floor stands, in squares: a room up in the tree.
     up: float = Field(default=0.0, ge=0.0, le=20.0)
     thick: float = Field(default=0.0, ge=0.0, le=3.0)
+    # 0 is a whole wall. Above it the wall is woven of great stems that cross, with the day
+    # (and hanging leaves) between them: the higher, the more open.
+    weave: float = Field(default=0.0, ge=0.0, le=1.0)
     # How square its plan is: 2 is an ellipse, higher fills the corners.
     corners: float = Field(default=3.6, ge=2.0, le=8.0)
     # Openings in the wall that let the daylight in.
