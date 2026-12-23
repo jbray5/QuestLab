@@ -431,6 +431,121 @@ def _resolve_figures(
                     token.image_url = monster.image_url
 
 
+def acting_pc_id(db: DBSession, session_id: uuid.UUID) -> uuid.UUID | None:
+    """The character whose turn it is (Plan 149).
+
+    Args:
+        db: Active database session.
+        session_id: UUID of the session.
+
+    Returns:
+        The character's id while a fight is running and the turn is a
+        character's; ``None`` between fights and on anyone else's turn.
+    """
+    game_session = SessionRepo.get_by_id(db, session_id)
+    if game_session is None or getattr(game_session, "combat_state", "idle") != "running":
+        return None
+    active_id = game_session.combat_active_combatant_id
+    if active_id is None:
+        return None
+    for combatant in SessionCombatantRepo.list_for_session(db, session_id):
+        if combatant.id == active_id:
+            return combatant.character_id
+    return None
+
+
+def fight_running(db: DBSession, session_id: uuid.UUID) -> bool:
+    """Whether a fight is running on this session's table (Plan 149).
+
+    Args:
+        db: Active database session.
+        session_id: UUID of the session.
+
+    Returns:
+        True while combat is running.
+    """
+    game_session = SessionRepo.get_by_id(db, session_id)
+    return game_session is not None and getattr(game_session, "combat_state", "idle") == "running"
+
+
+def place_pc_token(
+    db: DBSession, session_id: uuid.UUID, pc_id: uuid.UUID, x: float, y: float
+) -> dict:
+    """Put a character's own token at a point on the map that is showing (Plan 149).
+
+    The one place a player-side move is written, whoever asked for it: the
+    player's own link, or the shared screen on that character's turn. The
+    caller has already decided the move is allowed.
+
+    Args:
+        db: Active database session.
+        session_id: UUID of the session.
+        pc_id: The character whose token moves.
+        x: New x in image pixels.
+        y: New y in image pixels.
+
+    Returns:
+        ``{"id", "x", "y"}`` of the moved token.
+
+    Raises:
+        ValueError: If the table is unset, the character has no token, or the
+            token is on a floor that is not showing.
+    """
+    state = TableStateRepo.get_by_session(db, session_id)
+    if state is None:
+        raise ValueError("The table isn't set up yet.")
+    tokens = [dict(t) for t in (state.tokens or [])]
+    mine = next((t for t in tokens if t.get("ref_id") == str(pc_id)), None)
+    if mine is None:
+        raise ValueError("Your token isn't on the table yet — ask your DM to place the party.")
+    shown = BattleMapRepo.get_by_id(db, state.active_map_id) if state.active_map_id else None
+    # Plan 148 — a token on another floor isn't on the player's screen: it can't be moved blind.
+    if mine.get("floor") and shown is not None:
+        floors = {str(f.id) for f in battle_map_service.floors_of(db, shown)}
+        if mine["floor"] in floors and mine["floor"] != str(state.active_map_id):
+            raise ValueError("Your token isn't on this map right now.")
+    # Never off the edge of the picture.
+    if shown is not None and shown.width and shown.height:
+        x = min(max(float(x), 0.0), float(shown.width))
+        y = min(max(float(y), 0.0), float(shown.height))
+    mine["x"] = float(x)
+    mine["y"] = float(y)
+    state.tokens = tokens
+    TableStateRepo.save(db, state)
+    publish_table_updated(session_id)
+    return {"id": mine.get("id"), "x": mine["x"], "y": mine["y"]}
+
+
+def move_acting_token(db: DBSession, session_id: uuid.UUID, x: float, y: float) -> dict:
+    """Move whoever's turn it is, from the shared table screen (Plan 149).
+
+    The table link is a capability: anyone holding it is at the table. What it
+    may move is as narrow as a turn at a real table — the one character whose
+    turn it is, while a fight is running. Nothing else, and nothing between
+    fights.
+
+    Args:
+        db: Active database session.
+        session_id: UUID of the session (the capability).
+        x: New x in image pixels.
+        y: New y in image pixels.
+
+    Returns:
+        ``{"id", "x", "y"}`` of the moved token.
+
+    Raises:
+        LookupError: If the session does not exist.
+        PermissionError: If no fight is running, or the turn is not a character's.
+        ValueError: If that character has no token on the map that is showing.
+    """
+    if SessionRepo.get_by_id(db, session_id) is None:
+        raise LookupError("No such table.")
+    pc_id = acting_pc_id(db, session_id)
+    if pc_id is None:
+        raise PermissionError("It isn't a character's turn.")
+    return place_pc_token(db, session_id, pc_id, x, y)
+
+
 def _class_name(pc: object | None) -> str | None:
     """A character's class as plain text ("Fighter"), or None without one."""
     cls = getattr(pc, "character_class", None) if pc is not None else None
@@ -507,6 +622,7 @@ def get_projection(db: DBSession, session_id: uuid.UUID) -> TableProjection:
                     props=battle_map.props,
                     video_url=getattr(battle_map, "video_url", None),
                     grid_drawn=bool(battle_map.grid_drawn),
+                    scene=battle_map.scene or None,
                 )
                 revealed_ids = set(state.revealed_region_ids or [])
                 for region in battle_map.regions or []:

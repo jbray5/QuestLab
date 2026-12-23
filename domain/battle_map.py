@@ -13,9 +13,12 @@ from typing import Any, Optional
 
 from pydantic import BaseModel
 from pydantic import Field as PydField
+from pydantic import field_validator
 from sqlalchemy import Column
 from sqlalchemy.types import JSON
 from sqlmodel import Field, SQLModel
+
+from domain.map_scene import MapScene
 
 
 class BattleMap(SQLModel, table=True):
@@ -67,6 +70,11 @@ class BattleMap(SQLModel, table=True):
     # Plan 148 — the grid is already drawn into the art, so no surface draws
     # its own lines over it. grid_size still sizes tokens and measures.
     grid_drawn: bool = Field(default=False)
+    # Plan 149 — what the immersive table builds on the picture: raised
+    # floors, ladders, a trunk, a canopy, lamps (domain/map_scene.py). It is
+    # sent to every screen at the table, players included, so it must say
+    # nothing the picture does not already show.
+    scene: Optional[dict] = Field(default=None, sa_column=Column(JSON, nullable=True))
     # Plan 148 — floors. A board is a map plus the maps that name it here; each
     # floor is a whole map of its own (picture, grid, fog areas, DM picture).
     # None = this row is a board's first floor, or an ordinary single map.
@@ -79,6 +87,20 @@ class BattleMap(SQLModel, table=True):
     # nothing about it can reach a player before then.
     floor_hidden: bool = Field(default=False)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+def _checked_scene(value: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    """Check scene data against MapScene and return it as it is stored.
+
+    Args:
+        value: The scene as sent, or None.
+
+    Returns:
+        The scene with defaults left out, or None for no scene (an empty one counts as none).
+    """
+    if value is None:
+        return None
+    return MapScene.model_validate(value).stored() or None
 
 
 class FogRegion(BaseModel):
@@ -105,9 +127,16 @@ class BattleMapCreate(BaseModel):
     # board; the service puts it last in the order.
     dm_image_url: Optional[str] = PydField(default=None, max_length=1000)
     grid_drawn: bool = False
+    # Plan 149 — see BattleMap.scene. Checked against MapScene and stored trimmed.
+    scene: Optional[dict[str, Any]] = None
     board_id: Optional[uuid.UUID] = None
     floor_name: Optional[str] = PydField(default=None, max_length=80)
     floor_hidden: bool = False
+
+    @field_validator("scene")
+    @classmethod
+    def _scene_is_valid(cls, value: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
+        return _checked_scene(value)
 
 
 class BattleMapUpdate(BaseModel):
@@ -134,9 +163,16 @@ class BattleMapUpdate(BaseModel):
     # Plan 148 — see BattleMap. A floor cannot change boards after it is made.
     dm_image_url: Optional[str] = PydField(default=None, max_length=1000)
     grid_drawn: Optional[bool] = None
+    # Plan 149 — a whole new scene, or null to take the scene away.
+    scene: Optional[dict[str, Any]] = None
     floor_order: Optional[int] = PydField(default=None, ge=0, le=999)
     floor_name: Optional[str] = PydField(default=None, max_length=80)
     floor_hidden: Optional[bool] = None
+
+    @field_validator("scene")
+    @classmethod
+    def _scene_is_valid(cls, value: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
+        return _checked_scene(value)
 
 
 class BattleMapRead(BaseModel):
@@ -159,6 +195,7 @@ class BattleMapRead(BaseModel):
     dm_note: Optional[str] = None
     dm_image_url: Optional[str] = None
     grid_drawn: bool = False
+    scene: Optional[dict[str, Any]] = None
     board_id: Optional[uuid.UUID] = None
     floor_order: int = 0
     floor_name: Optional[str] = None

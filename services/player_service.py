@@ -1262,11 +1262,13 @@ def check_join_code(db: Session, campaign_id: uuid.UUID, code: str | None) -> No
 def move_own_token(
     db: Session, pc_id: uuid.UUID, session_id: uuid.UUID, x: float, y: float
 ) -> dict[str, Any]:
-    """A player drags their own token on the remote table (Plan 83).
+    """A player moves their own token on the table (Plan 83; turn rule, Plan 149).
 
     Only the token whose ``ref_id`` is this PC may move, and only on a table in
-    the PC's own campaign. The DM's board and the projector re-pull on the
-    ``table.updated`` event exactly as they do for a DM move.
+    the PC's own campaign. While a fight is running it moves on its own turn
+    and no other; between fights it moves freely. The DM's board and the
+    projector re-pull on the ``table.updated`` event exactly as they do for a
+    DM move.
 
     Args:
         db: Active database session.
@@ -1279,41 +1281,23 @@ def move_own_token(
         ``{"id", "x", "y"}`` of the moved token.
 
     Raises:
-        PermissionError: If the session isn't in the PC's campaign.
+        PermissionError: If the session isn't in the PC's campaign, or a fight
+            is running and it is not this PC's turn.
         ValueError: If the PC is unknown, the table is unset, or the PC has no token.
     """
     from db.repos.adventure_repo import AdventureRepo
     from db.repos.session_repo import SessionRepo
-    from db.repos.table_state_repo import TableStateRepo
-    from integrations.event_bus import publish_table_updated
+    from services import table_service
 
     pc = _get_pc_or_raise(db, pc_id)
     game_session = SessionRepo.get_by_id(db, session_id)
     adventure = AdventureRepo.get_by_id(db, game_session.adventure_id) if game_session else None
     if adventure is None or adventure.campaign_id != pc.campaign_id:
         raise PermissionError("That table isn't in your campaign.")
-    state = TableStateRepo.get_by_session(db, session_id)
-    if state is None:
-        raise ValueError("The table isn't set up yet.")
-    tokens = [dict(t) for t in (state.tokens or [])]
-    mine = next((t for t in tokens if t.get("ref_id") == str(pc.id)), None)
-    if mine is None:
-        raise ValueError("Your token isn't on the table yet — ask your DM to place the party.")
-    # Plan 148 — a token on another floor isn't on the player's screen: it can't be moved blind.
-    if mine.get("floor") and state.active_map_id is not None:
-        from db.repos.battle_map_repo import BattleMapRepo
-        from services import battle_map_service
-
-        shown = BattleMapRepo.get_by_id(db, state.active_map_id)
-        floors = {str(f.id) for f in battle_map_service.floors_of(db, shown)} if shown else set()
-        if mine["floor"] in floors and mine["floor"] != str(state.active_map_id):
-            raise ValueError("Your token isn't on this map right now.")
-    mine["x"] = float(x)
-    mine["y"] = float(y)
-    state.tokens = tokens
-    TableStateRepo.save(db, state)
-    publish_table_updated(session_id)
-    return {"id": mine.get("id"), "x": mine["x"], "y": mine["y"]}
+    if table_service.fight_running(db, session_id):
+        if table_service.acting_pc_id(db, session_id) != pc.id:
+            raise PermissionError("It isn't your turn yet.")
+    return table_service.place_pc_token(db, session_id, pc.id, x, y)
 
 
 def party_for_arena(db: Session, pc_id: uuid.UUID) -> list[dict[str, Any]]:

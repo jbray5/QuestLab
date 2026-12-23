@@ -1,0 +1,76 @@
+import { useFrame, useThree } from "@react-three/fiber";
+import { Suspense } from "react";
+import * as THREE from "three";
+
+import type { MapDef } from "../maps";
+import { CanopyLeaves } from "./Canopy";
+import { ForestFloor } from "./ForestFloor";
+import { Lamps, Optional } from "./Lamps";
+import { useGroundPlan } from "./plan";
+import { grove } from "./shader";
+import { Timber } from "./Timber";
+import { Trees } from "./Tree";
+import { Plants, Undergrowth } from "./Undergrowth";
+
+/**
+ * Everything a map's scene data builds (Plan 149): the ground and what grows
+ * on it, the raised floors and the ways between them, the great trunk and the
+ * wood beyond, the leaves overhead, and the lamps.
+ */
+const _size = new THREE.Vector2();
+
+/** Keeps the shared shader values current: the clock, the daylight, and what the camera is looking at. */
+function GroveClock({ day }: { day: number }) {
+  const controls = useThree((s) => s.controls) as { target: THREE.Vector3 } | null;
+  useFrame(({ clock, camera, gl }) => {
+    grove.time.value = clock.elapsedTime;
+    grove.day.value = day;
+    gl.getDrawingBufferSize(_size);
+    grove.res.value.copy(_size);
+    grove.see.value.z = controls ? camera.position.distanceTo(controls.target) : 1e6;
+  });
+  return null;
+}
+
+/** The built ground: earth and grass from the picture's plan, and everything planted in it. */
+function Ground({ map, around, onClick }: { map: MapDef; /** Only round the outside: the map's own picture is the floor. */ around: boolean; onClick: (p: THREE.Vector3) => void }) {
+  const plan = useGroundPlan(map);
+  return (
+    <>
+      <ForestFloor map={map} plan={plan} sunk={around} onClick={onClick} />
+      <Undergrowth map={map} plan={plan} around={around} />
+      {/* Photoscans from a CDN: the place stands without them if they will not come. */}
+      <Optional>
+        <Suspense fallback={null}>
+          <Plants map={map} plan={plan} around={around} />
+        </Suspense>
+      </Optional>
+    </>
+  );
+}
+
+export function Grove({
+  map,
+  built,
+  day,
+  onClick,
+}: {
+  map: MapDef;
+  /** Build the ground too; otherwise the caller has laid the picture down. */
+  built: boolean;
+  /** How much daylight is left, 1 to 0. */
+  day: number;
+  onClick: (p: THREE.Vector3) => void;
+}) {
+  return (
+    <>
+      <GroveClock day={day} />
+      {/* On the picture the wood still stands round it: the picture is a clearing, not a card on a table. */}
+      {(built || map.surface === "built") && <Ground map={map} around={!built} onClick={onClick} />}
+      <Timber map={map} painted={!built} onClick={onClick} />
+      <Trees map={map} />
+      {map.canopy && <CanopyLeaves map={map} canopy={map.canopy} />}
+      {!!map.lamps?.length && <Lamps map={map} />}
+    </>
+  );
+}

@@ -52,6 +52,12 @@ export const tableApi = {
     api.post<TableStateRead>(`/sessions/${sessionId}/table/stand-down`, { group }),
   updateState: (sessionId: string, data: TableStateUpdate) =>
     api.patch<TableStateRead>(`/sessions/${sessionId}/table`, data),
+  /** Plan 149 — the shared screen moves whoever's turn it is (image pixels). */
+  moveOnTurn: (sessionId: string, x: number, y: number) =>
+    api.post<{ id: string; x: number; y: number }>(`/table/${sessionId}/move`, { x, y }),
+  /** Plan 83 — a player moves their own token, by their link's key. */
+  moveMine: (playKey: string, sessionId: string, x: number, y: number) =>
+    api.post<{ id: string; x: number; y: number }>(`/play/${playKey}/table/move`, { session_id: sessionId, x, y }),
   ping: (sessionId: string, x: number, y: number, kind?: string, amount?: number) =>
     api.post<void>(`/sessions/${sessionId}/table/ping`, {
       x,

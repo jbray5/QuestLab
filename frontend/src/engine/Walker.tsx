@@ -67,6 +67,8 @@ function bend(bone: THREE.Object3D | null, axis: THREE.Vector3, angle: number, b
   bone.quaternion.premultiply(inv.multiply(_q).multiply(_pw));
 }
 
+/** How thick a miniature's base is. */
+const BASE_H = 0.07;
 const WALK = 1.5; // units per second — a brisk walk
 const RUN = 3.4;
 const RUN_FROM = 3.5; // cells: farther than this, and the figure runs if it can
@@ -96,6 +98,8 @@ export function Walker({
   adorn = null,
   rest = "idle",
   groundY = 0,
+  heightAt,
+  base = false,
 }: {
   /** Where this figure should be. Changing it makes the figure walk there. */
   cell: THREE.Vector3;
@@ -130,6 +134,10 @@ export function Walker({
   rest?: "idle" | "sit";
   /** How high the floor is under this figure — a dais, a terrace. */
   groundY?: number;
+  /** The floor's height at any point, so a walk follows it: up a ladder, over a bridge. Wins over `groundY`. */
+  heightAt?: (x: number, z: number) => number;
+  /** Stand the figure on a miniature's base: a dark disc with the ring round its rim (Plan 149). */
+  base?: boolean;
 }) {
   const fig = useFigure(model?.url ?? null, model?.heightFt ?? DEFAULT_HEIGHT_FT);
   const group = useRef<THREE.Group>(null);
@@ -143,6 +151,8 @@ export function Walker({
   const mode = useRef<Mode>("idle");
   const current = useRef<THREE.AnimationAction | null>(null);
   const pos = useRef(new THREE.Vector3(cell.x, 0, cell.z));
+  // The height under the feet, eased: a step up a ladder is a climb, not a jump.
+  const footY = useRef<number | null>(null);
   const yaw = useRef(facing);
   const flinch = useRef<{ t: number } | null>(null);
   const lastHit = useRef<string | undefined>(undefined);
@@ -295,7 +305,10 @@ export function Walker({
       if (!play(rest, 0.25)) play("idle", 0.25);
     }
     g.position.copy(p);
-    g.position.y += groundY;
+    const floorY = heightAt ? heightAt(p.x, p.z) : groundY;
+    footY.current = footY.current === null ? floorY : footY.current + (floorY - footY.current) * Math.min(1, dt * 9);
+    const standY = footY.current;
+    g.position.y += standY;
     g.rotation.y = yaw.current - fig.forwardYaw;
 
     // Attention: the head turns toward the action, up to a comfortable angle, and eases back.
@@ -434,12 +447,12 @@ export function Walker({
       fl.t += dt;
       const k = Math.min(1, fl.t / 0.38);
       const punch = Math.sin(k * Math.PI);
-      g.position.y = groundY - 0.04 * punch;
+      g.position.y = standY - 0.04 * punch;
       g.rotation.x = -0.18 * punch;
       if (k >= 1) {
         flinch.current = null;
         g.rotation.x = 0;
-        g.position.y = groundY;
+        g.position.y = standY;
       }
     }
     if (ring.current && active) {
@@ -463,7 +476,7 @@ export function Walker({
   return (
     <group ref={group}>
       <group ref={pose}>
-        <group scale={fig.scale} position={[0, fig.lift, 0]}>
+        <group scale={fig.scale} position={[0, fig.lift + (base ? BASE_H : 0), 0]}>
           <primitive object={fig.body} />
         </group>
       </group>
@@ -480,8 +493,14 @@ export function Walker({
         </bufferGeometry>
         <meshBasicMaterial vertexColors transparent opacity={0.7} depthWrite={false} blending={THREE.AdditiveBlending} side={THREE.DoubleSide} toneMapped={false} />
       </mesh>
-      <mesh ref={ring} position={[0, 0.012, 0]} rotation={[-Math.PI / 2, 0, 0]} visible={showRing} renderOrder={2}>
-        <ringGeometry args={[0.36 * size, 0.46 * size, 32]} />
+      {base && showRing && (
+        <mesh position={[0, BASE_H / 2, 0]} castShadow receiveShadow>
+          <cylinderGeometry args={[0.4 * size, 0.44 * size, BASE_H, 40]} />
+          <meshStandardMaterial color="#141217" roughness={0.42} metalness={0.35} />
+        </mesh>
+      )}
+      <mesh ref={ring} position={[0, base ? BASE_H + 0.004 : 0.012, 0]} rotation={[-Math.PI / 2, 0, 0]} visible={showRing} renderOrder={2}>
+        <ringGeometry args={base ? [0.33 * size, 0.4 * size, 40] : [0.36 * size, 0.46 * size, 32]} />
         <meshBasicMaterial color={c} toneMapped={false} transparent opacity={active ? 0.95 : 0.7} />
       </mesh>
       {label && (

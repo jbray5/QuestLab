@@ -172,7 +172,7 @@ function Splatter({ mark }: { mark: Mark }) {
     m.scale.setScalar(mark.size * grow);
   });
   return (
-    <mesh ref={mesh} position={[mark.at.x, 0.02 + mark.lift, mark.at.z]} rotation={[-Math.PI / 2, 0, mark.yaw]} renderOrder={1} visible={false}>
+    <mesh ref={mesh} position={[mark.at.x, mark.at.y + 0.02 + mark.lift, mark.at.z]} rotation={[-Math.PI / 2, 0, mark.yaw]} renderOrder={1} visible={false}>
       <planeGeometry args={[1, 1]} />
       {sf.additive ? (
         <meshBasicMaterial map={tex} transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />

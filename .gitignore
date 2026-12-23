@@ -96,3 +96,7 @@ party-art/
 # Czepeku map library (3GB local asset store, 2026-09-01) — never committed;
 # imported into Vercel Blob via tooling instead.
 maps/
+
+# Local uploads (dev and local demos): a DM's own maps and figures land here and never belong in the repo.
+# The handful of old clips already tracked stay tracked.
+uploads/

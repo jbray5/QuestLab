@@ -25,7 +25,7 @@ export function Ping({ at, onDone }: { at: THREE.Vector3; onDone: () => void }) 
     if (k >= 1) onDone();
   });
   return (
-    <mesh ref={ring} position={[at.x, 0.04, at.z]} rotation={[-Math.PI / 2, 0, 0]}>
+    <mesh ref={ring} position={[at.x, at.y + 0.04, at.z]} rotation={[-Math.PI / 2, 0, 0]}>
       <ringGeometry args={[0.42, 0.5, 40]} />
       <meshBasicMaterial color={[2.6, 2.2, 1.0]} toneMapped={false} transparent depthWrite={false} />
     </mesh>
@@ -67,7 +67,7 @@ export function FloatingNumber({
   if (y < 0) return null;
   const text = amount === null ? (kind === "heal" ? "+" : "−") : `${kind === "heal" ? "+" : "−"}${amount}`;
   return (
-    <Html position={[at.x, 1.9 + y * 1.1, at.z]} center distanceFactor={7} style={{ pointerEvents: "none" }}>
+    <Html position={[at.x, at.y + 1.9 + y * 1.1, at.z]} center distanceFactor={7} style={{ pointerEvents: "none" }}>
       <div
         style={{
           font: "800 22px var(--font-story)",
@@ -220,7 +220,7 @@ export function Burst({ at, color, t0, onDone }: { at: THREE.Vector3; color: str
     }
     if (ring.current) {
       ring.current.visible = on;
-      ring.current.position.set(at.x, 0.04, at.z);
+      ring.current.position.set(at.x, at.y + 0.04, at.z);
       ring.current.scale.setScalar(0.25 + b * 1.1);
       (ring.current.material as THREE.MeshBasicMaterial).opacity = 0.7 * (1 - b);
     }

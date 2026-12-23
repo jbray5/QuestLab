@@ -15,6 +15,7 @@ from domain.table_state import (
     TableProjection,
     TableStateRead,
     TableStateUpdate,
+    TurnTokenMove,
 )
 from services import table_service
 
@@ -135,3 +136,28 @@ def get_table_projection(session_id: uuid.UUID, db: DB) -> TableProjection:
         return table_service.get_projection(db, session_id)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+
+
+@router.post("/table/{session_id}/move")
+def move_on_turn(session_id: uuid.UUID, body: TurnTokenMove, db: DB) -> dict:
+    """Move whoever's turn it is, from the shared table screen (Plan 149).
+
+    Capability URL, no auth — and so as narrow as it can be: only the
+    character whose turn it is, only while a fight is running.
+
+    Args:
+        session_id: UUID of the session (the capability secret).
+        body: The new position in image pixels.
+        db: Database session.
+
+    Returns:
+        ``{"id", "x", "y"}`` of the moved token.
+    """
+    try:
+        return table_service.move_acting_token(db, session_id, body.x, body.y)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))

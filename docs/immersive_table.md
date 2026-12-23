@@ -3,8 +3,9 @@
 The immersive table is the room your players are in: a built 3D scene of the
 active map, lit by its own torches and weather, with a walking figure for every
 token. It is a second view of the same table the HUD drives — nothing is set
-up in it, and nothing can be changed from it. Put it on the TV (or send remote
-players the link) and run the session from the HUD as you already do.
+up in it, and the only thing that can be changed from it is where a character
+stands on their own turn (see **Moving a figure**). Put it on the TV (or send
+remote players the link) and run the session from the HUD as you already do.
 
 ## Opening it
 
@@ -78,9 +79,52 @@ machine.
 | **F2** | back to the board's own view |
 | **Space** | hide the interface — tap to toggle, hold to peek |
 | **Tab** | nameplates on / off |
+| **M** | take hold of the figure you may move, then click the ground · **Esc** lets go |
 | **F1** | the key card |
 
 Keys do nothing while you're typing in a field.
+
+## A map with its own scene (Plan 149)
+
+A battle map can carry a 3D scene on its own row: raised floors with any outline,
+ladders, stairs and bridges between heights, a great tree, lanterns, and leaves
+overhead. The table sends it with the picture and the engine builds it. Nothing
+about it lives in this repo; a DM's layout is the DM's.
+
+- **The ground** is built, not the picture laid flat: photoscanned earth and
+  grass, with the picture read as the plan (trodden where the picture is open
+  ground, growing where it is green). **Painted** in the top bar stands the same
+  scene on the map's own picture instead, for when a drawn detail matters.
+- **The darkness dial moves the day on.** Low: noon, sun through the leaves.
+  About a third: gold. Past half: dusk, and the lanterns start to carry the
+  place. High: moonlight, fireflies, the lanterns.
+- **Scenery steps aside.** Whatever stands between the camera and what it is
+  looking at opens a soft window; the edges of the frame keep their leaves.
+- **Figures are miniatures**: each stands on a dark base with its side's ring.
+- `?look=<name>` on the link opens on one of the scene's named views.
+- **Flat map** (top right) is the same table as a plain 2D map, at any moment.
+
+The scene's shape is `domain/map_scene.py`. Put one on a map with
+`PATCH /api/battle-maps/{id}` and `{"scene": {...}}`; an empty scene clears it.
+Every player screen receives it, so it must hold nothing the players' picture
+does not show.
+
+## Moving a figure (Plan 149)
+
+Each player moves their own figure, and in a fight only on their own turn.
+
+- **From a phone or a remote window (the flat map):** drag your own token. In a
+  fight it only drags on your turn; the side panel says so.
+- **From the shared screen (the 3D table):** when it is a character's turn a
+  **Move <name>** button appears. Press it (or **M**), then click where the
+  figure should go. It walks there, up a ladder or over a bridge if that is the
+  way. **M** or **Esc** lets go. The shared screen moves nobody between fights.
+- **From a player's own 3D window:** add `?pc=<their link's key>` to the
+  immersive link. Their button moves their figure: freely between fights, on
+  their turn in one.
+
+The server holds the rule, not the page. The DM can always drag any token from
+the HUD.
 
 ## Figures
 

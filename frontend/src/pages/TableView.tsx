@@ -208,6 +208,8 @@ export default function TableView() {
 
   // Plan 83 — the player's own token: drag locally, commit on release.
   const myToken = myPcId ? (data?.tokens.find((t) => t.ref_id === myPcId) ?? null) : null;
+  // Plan 149 — in a fight a token moves on its own turn; between fights, whenever.
+  const myTurn = !data?.combat_running || (!!myPcId && data.active_token_ref === myPcId);
   function moveMine(id: string, x: number, y: number) {
     if (!myToken || id !== myToken.id) return;
     qc.setQueryData<TableProjection>(["table-projection", sessionId], (prev) =>
@@ -295,7 +297,7 @@ export default function TableView() {
             defeatedRefs={data.defeated_refs}
             ping={ping}
             fx={fx}
-            editable={!!myToken}
+            editable={!!myToken && myTurn}
             onTokenMove={moveMine}
             onTokenDragEnd={dropMine}
             tvLabels
@@ -317,6 +319,7 @@ export default function TableView() {
           open={panelOpen}
           onToggle={() => setPanelOpen((v) => !v)}
           canDrag={!!myToken}
+          myTurn={myTurn}
         />
       )}
       {lastRoll && !tracker && !(remote && panelOpen) && (

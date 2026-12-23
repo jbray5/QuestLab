@@ -1,4 +1,4 @@
-import { Component, type ReactNode, useCallback, useEffect } from "react";
+import { Component, type ReactNode, useCallback, useEffect, useMemo } from "react";
 import * as THREE from "three";
 
 import type { TableProjection } from "../api/types";
@@ -9,6 +9,7 @@ import { Marks } from "./Impact";
 import { clearMarks, useMarks } from "./impactMarks";
 import { FT_PER_UNIT } from "./heights";
 import type { MapDef } from "./maps";
+import { groundAt } from "./maps";
 import { type Figure, figures, lights } from "./session";
 import { flavorColor, strikeKind, TIMING } from "./strikes";
 import { Torch } from "./Torch";
@@ -88,7 +89,12 @@ export function Party({
     return [{ fx: x, from, to, kind, timing: TIMING[kind] }];
   });
   const strikeOf = (x: HitFx) => strikes.find((s) => s.fx.id === x.id);
-  const chest = (f: Figure) => new THREE.Vector3(f.cell.x, 0.55 * (f.heightFt / FT_PER_UNIT), f.cell.z);
+  const chest = (f: Figure) => new THREE.Vector3(f.cell.x, f.cell.y + 0.55 * (f.heightFt / FT_PER_UNIT), f.cell.z);
+  // Plan 149 — a map with raised floors: each figure's walk follows the height under its feet.
+  const heightAt = useMemo(
+    () => (map.decks?.length || map.spans?.length || map.platforms?.length ? (x: number, z: number) => groundAt(map, x / map.w + 0.5, z / map.h + 0.5) : undefined),
+    [map],
+  );
   // Everyone looks at whoever is acting.
   const actor = figs.find((f) => f.active) ?? null;
   // What the blows leave on the floor — blood, scorch, frost — and the pools under the fallen.
@@ -125,6 +131,8 @@ export function Party({
           strike: swing ? { id: swing.fx.id, kind: swing.kind, toward: swing.to.cell, at: swing.fx.at } : null,
           attention: actor && actor !== f ? actor.cell : null,
           adorn: adornFor(f.label),
+          heightAt,
+          base: !!map.free,
         };
         return (
           <group key={f.id}>
@@ -152,7 +160,7 @@ export function Party({
           <Bolt key={s.fx.id} from={chest(s.from)} to={chest(s.to)} color={flavorColor(s.fx.flavor)} kind={s.kind as "shoot" | "cast"} launchMs={s.timing.launch} impactMs={s.timing.impact} t0={s.fx.at} />
         ))}
       {lamps.map((l) => (
-        <Torch key={l.id} position={[l.cell.x, 1.4, l.cell.z]} post intensity={26} />
+        <Torch key={l.id} position={[l.cell.x, l.cell.y + 1.4, l.cell.z]} post intensity={26} />
       ))}
       <Marks marks={marks} />
     </group>

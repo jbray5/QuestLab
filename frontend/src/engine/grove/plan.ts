@@ -1,0 +1,195 @@
+import { useEffect, useMemo, useState } from "react";
+import * as THREE from "three";
+
+import type { MapDef } from "../maps";
+import { noise2 } from "./shader";
+
+/**
+ * The ground plan of a built outdoor scene (Plan 149): where the earth is bare
+ * and where things grow, read from the map's own picture.
+ *
+ * The picture is the plan. Where it is open ground the earth is trodden; where
+ * it is green, grass and bushes grow. Both the ground's shader and whatever is
+ * planted on it read the same plan, so the grass stops where the earth starts.
+ *
+ * The mask's three channels: red is how much bare earth, green is a slow
+ * light-and-dark drift that breaks the tiling, blue is the shade under things
+ * that stand over the ground.
+ */
+const MASK = 512;
+
+export interface GroundPlan {
+  mask: THREE.DataTexture;
+  /** How bare the earth is at a picture point, 0 (growth) to 1 (trodden). Off the picture it is 0. */
+  bare: (u: number, v: number) => number;
+  /** How leafy the picture is at a point, 0 to 1: where bushes belong. Zero until the picture has been read. */
+  leafy: (u: number, v: number) => number;
+}
+
+/** One blur pass over a float field, in place. */
+function blur(field: Float32Array, w: number, h: number, r: number): void {
+  const tmp = new Float32Array(field.length);
+  for (let pass = 0; pass < 2; pass++) {
+    for (let y = 0; y < h; y++) {
+      let acc = 0;
+      for (let x = -r; x <= r; x++) acc += field[y * w + Math.min(w - 1, Math.max(0, x))];
+      for (let x = 0; x < w; x++) {
+        tmp[y * w + x] = acc / (2 * r + 1);
+        acc += field[y * w + Math.min(w - 1, x + r + 1)] - field[y * w + Math.max(0, x - r)];
+      }
+    }
+    for (let x = 0; x < w; x++) {
+      let acc = 0;
+      for (let y = -r; y <= r; y++) acc += tmp[Math.min(h - 1, Math.max(0, y)) * w + x];
+      for (let y = 0; y < h; y++) {
+        field[y * w + x] = acc / (2 * r + 1);
+        acc += tmp[Math.min(h - 1, y + r + 1) * w + x] - tmp[Math.max(0, y - r) * w + x];
+      }
+    }
+  }
+}
+
+/** Fill an outline into a float field (even-odd scanline). */
+function fillOutline(field: Float32Array, w: number, h: number, pts: [number, number][], value: number): void {
+  const ys = pts.map((p) => p[1] * h);
+  const y0 = Math.max(0, Math.floor(Math.min(...ys)));
+  const y1 = Math.min(h - 1, Math.ceil(Math.max(...ys)));
+  for (let y = y0; y <= y1; y++) {
+    const xs: number[] = [];
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const [ax, ay] = [pts[i][0] * w, pts[i][1] * h];
+      const [bx, by] = [pts[j][0] * w, pts[j][1] * h];
+      if (ay > y !== by > y) xs.push(ax + ((y - ay) / (by - ay)) * (bx - ax));
+    }
+    xs.sort((a, b) => a - b);
+    for (let k = 0; k + 1 < xs.length; k += 2) {
+      for (let x = Math.max(0, Math.round(xs[k])); x <= Math.min(w - 1, Math.round(xs[k + 1])); x++) field[y * w + x] = value;
+    }
+  }
+}
+
+/**
+ * Build the mask. `plan` is the picture's pixels at mask size, or null while
+ * it loads (or if it cannot be read): then the earth is noise alone.
+ */
+function buildPlan(map: MapDef, plan: Uint8ClampedArray | null, mw: number, mh: number): GroundPlan {
+  const earth = new Float32Array(mw * mh);
+  const shade = new Float32Array(mw * mh);
+  const leaf = new Float32Array(mw * mh);
+  const [e0, f0, e1, f1] = map.edge ?? [0, 0, 1, 1];
+  for (let y = 0; y < mh; y++) {
+    for (let x = 0; x < mw; x++) {
+      const u = x / mw;
+      const v = y / mh;
+      const wx = (u - 0.5) * map.w;
+      const wz = (v - 0.5) * map.h;
+      const patchy = noise2(wx * 0.55, wz * 0.55, 1) * 0.6 + noise2(wx * 1.7, wz * 1.7, 2) * 0.4;
+      let open = 0.32;
+      if (plan) {
+        const o = (y * mw + x) * 4;
+        const r = plan[o] / 255;
+        const g = plan[o + 1] / 255;
+        const b = plan[o + 2] / 255;
+        // Leaf green reads as growth; pale or brown reads as open ground.
+        const green = Math.min(1, Math.max(0, (g - Math.max(r, b * 1.25)) * 9));
+        const lum = 0.3 * r + 0.6 * g + 0.1 * b;
+        open = (1 - green) * Math.min(1, Math.max(0, (lum - 0.25) * 2.2));
+        leaf[y * mw + x] = green * Math.min(1, Math.max(0, (0.78 - lum) * 3));
+      }
+      // Fade to grass at the edge of what is map: a scan's paper margin is not a clearing.
+      const inset = Math.min(u - e0, e1 - u, v - f0, f1 - v);
+      const inside = Math.min(1, Math.max(0, inset / 0.07));
+      earth[y * mw + x] = open * (0.35 + 0.65 * patchy) * inside;
+    }
+  }
+  // Under a raised floor nothing grows and little light falls.
+  for (const d of map.decks ?? []) {
+    fillOutline(earth, mw, mh, d.pts, 0.95);
+    fillOutline(shade, mw, mh, d.pts, Math.min(1, 0.45 + d.h * 0.12));
+  }
+  for (const t of map.trunks ?? []) {
+    const n = 20;
+    const ring: [number, number][] = [];
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      ring.push([t.u + (Math.sin(a) * t.r * 1.5) / map.w, t.v + (Math.cos(a) * t.r * 1.5) / map.h]);
+    }
+    fillOutline(earth, mw, mh, ring, 0.9);
+    fillOutline(shade, mw, mh, ring, 0.55);
+  }
+  blur(earth, mw, mh, 3);
+  blur(shade, mw, mh, 5);
+  blur(leaf, mw, mh, 4);
+  const data = new Uint8Array(mw * mh * 4);
+  for (let y = 0; y < mh; y++) {
+    for (let x = 0; x < mw; x++) {
+      const i = y * mw + x;
+      // The texture's rows run bottom-up; the picture's run top-down.
+      const o = ((mh - 1 - y) * mw + x) * 4;
+      const wx = (x / mw - 0.5) * map.w;
+      const wz = (y / mh - 0.5) * map.h;
+      data[o] = Math.round(Math.min(1, earth[i]) * 255);
+      data[o + 1] = Math.round((noise2(wx * 0.16, wz * 0.16, 5) * 0.65 + noise2(wx * 0.5, wz * 0.5, 6) * 0.35) * 255);
+      data[o + 2] = Math.round(Math.min(1, shade[i]) * 255);
+      data[o + 3] = 255;
+    }
+  }
+  const tex = new THREE.DataTexture(data, mw, mh, THREE.RGBAFormat);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  const read = (field: Float32Array) => (u: number, v: number) => {
+    if (u < 0 || u > 1 || v < 0 || v > 1) return 0;
+    return field[Math.min(mh - 1, Math.floor(v * mh)) * mw + Math.min(mw - 1, Math.floor(u * mw))];
+  };
+  return { mask: tex, bare: read(earth), leafy: read(leaf) };
+}
+
+/** The picture's pixels at mask size. Rejects when the picture cannot be read (no CORS, no file). */
+function readPlan(url: string, mw: number, mh: number): Promise<Uint8ClampedArray> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = mw;
+        canvas.height = mh;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        if (!ctx) throw new Error("no 2d context");
+        ctx.drawImage(img, 0, 0, mw, mh);
+        resolve(ctx.getImageData(0, 0, mw, mh).data);
+      } catch (e) {
+        reject(e instanceof Error ? e : new Error(String(e)));
+      }
+    };
+    img.onerror = () => reject(new Error("the plan would not load"));
+    img.src = url;
+  });
+}
+
+/** Read the map's picture into a ground plan. Until it loads, and if it cannot be read, the plan is noise alone. */
+export function useGroundPlan(map: MapDef): GroundPlan {
+  const mw = MASK;
+  const mh = Math.max(64, Math.round((MASK * map.h) / map.w));
+  const [plan, setPlan] = useState<{ url: string; data: Uint8ClampedArray } | null>(null);
+  useEffect(() => {
+    if (!map.url) return;
+    let live = true;
+    const url = map.url;
+    readPlan(url, mw, mh)
+      .then((data) => {
+        if (live) setPlan({ url, data });
+      })
+      .catch(() => {
+        /* the ground still works from noise alone */
+      });
+    return () => {
+      live = false;
+    };
+  }, [map.url, mw, mh]);
+  const built = useMemo(() => buildPlan(map, plan && plan.url === map.url ? plan.data : null, mw, mh), [map, plan, mw, mh]);
+  useEffect(() => () => built.mask.dispose(), [built]);
+  return built;
+}

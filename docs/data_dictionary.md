@@ -520,6 +520,14 @@ A battle map is one picture with a grid. Since Plan 148 a map can be one floor o
 
 `table_states.tokens[]` gained `floor` (a battle map id, optional): the floor a token stands on. A token with none, or one naming a map that isn't a floor of the active board, shows wherever the table is. The projection drops tokens on other floors and always sends `floor` as null. `TableMap` (the projection's map) gained `grid_drawn`.
 
+### battle_maps: a 3D scene (Plan 149, 0071)
+
+| Column | Type | Nullable | Notes |
+|---|---|---|---|
+| scene | JSON | Yes | What the immersive table builds on the map: raised floors (`decks`), ladders, stairs and bridges (`spans`), lengths of living wood (`limbs`), great trees (`trunks`), lanterns (`lamps`), leaves overhead (`canopy`), the light, the air, and camera views. Shapes are picture fractions; heights are grid squares. Checked by `domain/map_scene.MapScene` (unknown keys refused, 48,000 bytes at most) and stored with defaults left out. **Player-visible**: it rides the table projection (`TableMap.scene`), so it must hold nothing the players' picture does not show. No PII |
+
+A map with a scene, or with `grid_drawn`, is a **free** map on the immersive table: figures stand exactly where their tokens are.
+
 ---
 
 ## PII Fields

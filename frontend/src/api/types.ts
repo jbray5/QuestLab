@@ -569,6 +569,8 @@ export interface TableMapSummary {
   video_url?: string | null;
   /** Plan 148 — the grid is drawn into the art; draw no lines over it. */
   grid_drawn?: boolean;
+  /** Plan 149 — what the immersive table builds on the picture. Read by engine/sceneData.ts. */
+  scene?: unknown;
 }
 
 // Plan 83 — one row of the remote-player window's initiative panel.

@@ -138,6 +138,8 @@ class TableMap(BaseModel):
     video_url: Optional[str] = None
     # Plan 148 — the grid is drawn into the art; draw no lines over it.
     grid_drawn: bool = False
+    # Plan 149 — what the immersive table builds on the picture (domain/map_scene.py).
+    scene: Optional[dict] = None
 
 
 class InitiativeEntry(BaseModel):
@@ -165,6 +167,13 @@ class PlayerTokenMove(BaseModel):
     """A player dragging their own token on the remote table (Plan 83)."""
 
     session_id: uuid.UUID
+    x: float = PydField(ge=0, le=50000)
+    y: float = PydField(ge=0, le=50000)
+
+
+class TurnTokenMove(BaseModel):
+    """Whoever's turn it is, moved from the shared table screen (Plan 149)."""
+
     x: float = PydField(ge=0, le=50000)
     y: float = PydField(ge=0, le=50000)
 

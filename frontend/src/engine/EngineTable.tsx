@@ -1,6 +1,6 @@
 import { OrbitControls, useProgress } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Component, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CameraKeys } from "./Controls";
 import { KEY_HELP } from "./keys";
@@ -8,7 +8,9 @@ import { useParams } from "react-router-dom";
 import * as THREE from "three";
 
 import { tableApi } from "../api/table";
+import type { TableProjection } from "../api/types";
 import { useEventStream } from "../hooks/useEventStream";
+import { usePlayIdentity } from "../hooks/usePlayIdentity";
 import { preloadProps } from "./assets";
 import { Director } from "./Director";
 import { RimLight } from "./RimLight";
@@ -23,7 +25,7 @@ import { QualityContext } from "./quality";
 import { play as sfx, setSoundEnabled, soundEnabled, unlock as unlockSound } from "./sound";
 import { strikeKind, TIMING } from "./strikes";
 import { MapScene } from "./Scene";
-import { figures, pixelToCell, resolveMap } from "./session";
+import { figures, pixelToCell, resolveMap, worldToPixel } from "./session";
 
 /**
  * The immersive table (Plan 109, Milestone 1; Plan 110, Milestone 2).
@@ -95,6 +97,10 @@ const CSS = `
 .et-hud h1 { font: 600 15px var(--font-story); color: #f0e6c8; margin: 0 6px 0 0; letter-spacing: 0.04em; }
 .et-hud button { font: inherit; padding: 6px 11px; border-radius: 9px; cursor: pointer;
   border: 1px solid #3a3a46; background: rgba(20,16,30,0.8); color: #cfcfd8; }
+.et-hud .et-flat { margin-left: auto; font: inherit; padding: 6px 11px; border-radius: 9px; text-decoration: none;
+  border: 1px solid rgba(255,255,255,0.16); background: rgba(10,8,16,0.6); color: #cfc7b4; }
+.et-hud .et-flat:hover { color: #f0e6c8; border-color: #d6af36; }
+.et-hud button:disabled { opacity: 0.45; cursor: default; }
 .et-hud button.on { border-color: #d6af36; background: rgba(214,175,54,0.16); color: #f0e6c8; }
 .et-turn-card { position: absolute; top: 64px; right: 14px; z-index: 3; display: flex; gap: 12px; align-items: center;
   padding: 8px 16px 8px 8px; border-radius: 14px; border: 1px solid #d6af36; background: rgba(12,10,18,0.78);
@@ -353,7 +359,69 @@ export default function EngineTable() {
       window.removeEventListener("keyup", up);
     };
   }, []);
+  // Plan 149 — who this screen may move. Opened with ?pc=<a player's key> it is that player's
+  // own window: their figure, freely between fights and on their turn in one. Without, it is
+  // the shared screen: whoever's turn it is, and nobody between fights. The server holds the rule.
+  const qc = useQueryClient();
+  const playKey = useMemo(() => new URLSearchParams(window.location.search).get("pc"), []);
+  const myPcId = usePlayIdentity(playKey)?.pc_id ?? null;
+  // A built scene can show the map's own picture instead: every detail the artist drew, lit and stood up.
+  const [painted, setPainted] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const [moveNote, setMoveNote] = useState<string | null>(null);
+  const [dest, setDest] = useState<THREE.Vector3 | null>(null);
+  const mover = useMemo(() => {
+    if (!data) return null;
+    const turnRef = data.combat_running ? (data.active_token_ref ?? null) : null;
+    if (playKey) {
+      const mine = myPcId ? data.tokens.find((t) => t.ref_id === myPcId) : undefined;
+      if (!mine) return null;
+      return { id: mine.id, name: mine.label, ready: !data.combat_running || turnRef === myPcId };
+    }
+    const up = turnRef ? data.tokens.find((t) => t.ref_id === turnRef && t.kind === "pc") : undefined;
+    return up ? { id: up.id, name: up.label, ready: true } : null;
+  }, [data, playKey, myPcId]);
+  const canMove = !!mover?.ready;
+  const movingNow = moving && canMove;
+  const moveRef = useRef({ movingNow, mover });
+  useEffect(() => {
+    moveRef.current = { movingNow, mover };
+  }, [movingNow, mover]);
+  useEffect(() => {
+    if (!dest) return;
+    const t = window.setTimeout(() => setDest(null), 1400);
+    return () => window.clearTimeout(t);
+  }, [dest]);
+  useEffect(() => {
+    if (!moveNote) return;
+    const t = window.setTimeout(() => setMoveNote(null), 4000);
+    return () => window.clearTimeout(t);
+  }, [moveNote]);
+  const moveTo = useCallback(
+    (p: THREE.Vector3) => {
+      const m = mapRef.current;
+      const d = dataRef.current;
+      const who = moveRef.current.mover;
+      if (!m || !d?.map || !who || !sessionId) return;
+      const [x, y] = worldToPixel(m, d.map, p);
+      setDest(p.clone());
+      // The figure sets off at once; the table confirms (or puts it back).
+      qc.setQueryData<TableProjection>(["table-projection", sessionId], (prev) =>
+        prev ? { ...prev, tokens: prev.tokens.map((t) => (t.id === who.id ? { ...t, x, y } : t)) } : prev,
+      );
+      const sent = playKey ? tableApi.moveMine(playKey, sessionId, x, y) : tableApi.moveOnTurn(sessionId, x, y);
+      sent.catch((e: unknown) => {
+        setMoveNote(e instanceof Error && e.message ? e.message : "That move didn't go through.");
+        void refetchRef.current();
+      });
+    },
+    [qc, sessionId, playKey],
+  );
   const onFloorClick = useCallback((p: THREE.Vector3) => {
+    if (moveRef.current.movingNow) {
+      moveTo(p);
+      return;
+    }
     const now = performance.now();
     const prev = lastClick.current;
     lastClick.current = { t: now, p: p.clone() };
@@ -361,6 +429,17 @@ export default function EngineTable() {
       lastClick.current = null;
       setFocus((f) => ({ at: p.clone(), nonce: (f?.nonce ?? 0) + 1 }));
     }
+  }, [moveTo]);
+  // M: take hold of the figure, or let go.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = document.activeElement as HTMLElement | null;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)) return;
+      if ((e.key === "m" || e.key === "M") && !e.ctrlKey && !e.metaKey && !e.altKey) setMoving((v) => !v);
+      if (e.key === "Escape") setMoving(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
   const active = useMemo(() => {
@@ -388,9 +467,12 @@ export default function EngineTable() {
 
   const home = useMemo(() => {
     if (!map) return { look: new THREE.Vector3(), eye: [0, 5, 5] as [number, number, number] };
-    const [lx, lz] = toWorld(map, ...map.look);
+    // ?look=<name> opens on one of the map's named views instead of its home view.
+    const named = map.looks?.[new URLSearchParams(window.location.search).get("look") ?? ""];
+    const [lx, lz] = toWorld(map, ...(named?.at ?? map.look));
     const look = new THREE.Vector3(lx, 0.6, lz);
-    const eye: [number, number, number] = [look.x + map.eye[0], look.y + map.eye[1], look.z + map.eye[2]];
+    const off = named?.eye ?? map.eye;
+    const eye: [number, number, number] = [look.x + off[0], look.y + off[1], look.z + off[2]];
     return { look, eye };
   }, [map]);
 
@@ -431,6 +513,21 @@ export default function EngineTable() {
         <button disabled={!active} onClick={() => setFrameNonce((n) => n + 1)} title={active ? `Look at ${active.label}` : "Nobody's turn yet"}>
           Frame the turn
         </button>
+        {map.surface === "built" && (
+          <button className={painted ? "on" : ""} onClick={() => setPainted((v) => !v)} title="Stand the scene on the map's own picture">
+            Painted
+          </button>
+        )}
+        {mover && (
+          <button
+            className={movingNow ? "on" : ""}
+            disabled={!canMove}
+            onClick={() => setMoving((v) => !v)}
+            title={canMove ? `Then click where ${mover.name} goes (M)` : `${mover.name} moves on their turn`}
+          >
+            {movingNow ? `Moving ${mover.name}: click the ground` : `Move ${mover.name}`}
+          </button>
+        )}
         <button className={cinema ? "on" : ""} onClick={() => setCinema((v) => !v)} title="Depth of field on whoever is framed">
           Cinema
         </button>
@@ -445,6 +542,10 @@ export default function EngineTable() {
         </button>
         <Loading />
         {err && <small className="et-err">⚠ {err}</small>}
+        {moveNote && <small className="et-err">{moveNote}</small>}
+        <a className="et-flat" href={`/table/${sessionId}${playKey ? `?pc=${encodeURIComponent(playKey)}` : ""}`} title="The same table as a flat map">
+          Flat map
+        </a>
       </div>
       {data.combat_running && activeName && (
         <div className={hud || peek ? "et-turn-card" : "et-turn-card hidden"} style={{ borderColor: turnTint }} aria-label={`${activeName}'s turn`}>
@@ -515,7 +616,7 @@ export default function EngineTable() {
           <QualityContext.Provider value={quality}>
           {!fast && <FpsProbe onSlow={() => { if (!fastChosen.current) setFast(true); }} />}
           <Suspense fallback={null}>
-            <MapScene map={map} grid={grid} darkness={data.darkness} fog={fog} weather={data.weather} onFloorClick={onFloorClick} revealedExits={data.revealed_exits ?? []}>
+            <MapScene map={map} painted={painted} grid={grid && !map.free} target={dest} darkness={data.darkness} fog={fog} weather={data.weather} onFloorClick={onFloorClick} revealedExits={data.revealed_exits ?? []}>
               <Party map={map} projection={data} fog={fog} fx={fx} onFxDone={dropFx} labels={labels} />
               {pings.map((p) => (
                 <Ping key={p.id} at={p.at} onDone={() => dropPing(p.id)} />
@@ -542,7 +643,7 @@ export default function EngineTable() {
           kick={kick}
         />
         <RimLight />
-        <Post fast={fast} cinema={cinema} focus={focus ? [focus.at.x, 0.9, focus.at.z] : active ? [active.cell.x, 1.0, active.cell.z] : null} />
+        <Post fast={fast} cinema={cinema} diorama={!!map.free && map.surface === "built" && !painted} focus={focus ? [focus.at.x, 0.9, focus.at.z] : active ? [active.cell.x, 1.0, active.cell.z] : null} />
       </Canvas>
     </div>
   );

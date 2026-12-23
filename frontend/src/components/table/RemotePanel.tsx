@@ -18,6 +18,8 @@ interface Props {
   open: boolean;
   onToggle: () => void;
   canDrag: boolean;
+  /** Plan 149 — false while a fight is running and it is someone else's turn. */
+  myTurn?: boolean;
 }
 
 const CSS = `
@@ -65,7 +67,7 @@ function hpClass(e: InitiativeEntry): string {
   return f <= 0.25 ? "crit" : f <= 0.5 ? "low" : "";
 }
 
-export default function RemotePanel({ projection, rolls, pcId, open, onToggle, canDrag }: Props) {
+export default function RemotePanel({ projection, rolls, pcId, open, onToggle, canDrag, myTurn = true }: Props) {
   const rows = projection.initiative;
   return (
     <>
@@ -142,9 +144,13 @@ export default function RemotePanel({ projection, rolls, pcId, open, onToggle, c
           </div>
         )}
         <div className="ql-remote-foot">
-          {canDrag
-            ? "Drag your own token to move. Only yours moves."
-            : "Your token isn't on the map yet. Ask your DM to place the party."}
+          {!canDrag
+            ? "Your token isn't on the map yet. Ask your DM to place the party."
+            : !myTurn
+              ? "A fight is on. Your token moves on your turn."
+              : projection.combat_running
+                ? "Your turn. Drag your token to move."
+                : "Drag your own token to move. Only yours moves."}
         </div>
       </aside>
       <button className="ql-remote-tab" onClick={onToggle} title={open ? "Hide the panel" : "Show the turn order and rolls"}>

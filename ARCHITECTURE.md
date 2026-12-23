@@ -173,6 +173,8 @@ Subagents, slash commands, hooks, rules. See [`.claude/README.md`](.claude/READM
 
 12. **A player screen gets one floor and the players' picture.** A map's `dm_image_url` is returned only on the DM's map reads. `table_service.get_projection` sends the active map alone, drops tokens on a board's other floors, and builds nothing from a hidden floor; a hidden floor can't be made the active map (Plan 148). New player-reachable reads of a map must go through the projection, not `BattleMapRead`.
 
+13. **A player moves one figure: their own, and in a fight only on their turn.** `player_service.move_own_token` holds the rule; pages only mirror it. The shared table link may move the acting character and nothing else (`table_service.move_acting_token`). Every player-side move is written by `table_service.place_pc_token`. A map's `scene` (Plan 149) is on the projection, so it is public to the table: it says nothing the players' picture does not show.
+
 ## Definition of Done
 
 Every change is complete only when all of these pass (run `/quality-gate`):

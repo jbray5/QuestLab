@@ -1,0 +1,185 @@
+"""Scene data for a battle map: what the immersive table builds on top of the picture (Plan 149).
+
+A battle map is a flat picture. The immersive table can stand things up on it: floors raised to
+a height, ladders and bridges between them, a great trunk, a canopy overhead, lamps. This module
+is the shape of that description. It lives on the ``battle_maps`` row as JSON and is sent to
+every screen at the table, players included, so it must never say anything the picture does not
+already show.
+
+Positions are fractions of the picture (``u`` across, ``v`` down, both 0 to 1), so they hold at
+any resolution. Heights and widths are in grid squares: one square is five feet.
+"""
+
+import json
+from typing import Annotated, Literal, Optional
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+# One stored scene, as JSON text. Large enough for a traced map, small enough to ride a projection.
+MAX_SCENE_BYTES = 48_000
+
+Frac = Annotated[float, Field(ge=0.0, le=1.0)]
+UV = tuple[Frac, Frac]
+Colour = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
+Weather = Literal["fireflies", "embers", "dust", "rain", "snow"]
+
+
+class _Part(BaseModel):
+    """Base for every part of a scene: unknown keys are refused, not stored."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class SceneDeck(_Part):
+    """A raised floor: an outline on the picture, lifted ``h`` squares, the picture still on it."""
+
+    pts: list[UV] = Field(min_length=3, max_length=64)
+    h: float = Field(gt=0.0, le=12.0)
+    # Timber posts under the corners. Off for a floor something else holds up.
+    posts: bool = True
+
+
+class SceneSpan(_Part):
+    """A way between heights: a ladder, a stair, or a bridge that arches over the ground."""
+
+    kind: Literal["ladder", "stairs", "bridge"]
+    # The centre line, end to end.
+    pts: list[UV] = Field(min_length=2, max_length=32)
+    # Width in squares.
+    w: float = Field(default=1.0, ge=0.2, le=6.0)
+    # Height at each end. Left out, each end takes the height of the floor under it.
+    h0: Optional[float] = Field(default=None, ge=0.0, le=12.0)
+    h1: Optional[float] = Field(default=None, ge=0.0, le=12.0)
+    # A bridge only: how far its middle rises above the straight line between its ends.
+    arch: float = Field(default=0.0, ge=0.0, le=6.0)
+
+
+class SceneLimb(_Part):
+    """A tapered length of bark along a line: a surface vein of a tree, or a bough in the air."""
+
+    # Each point is [u, v] or [u, v, height of its centre in squares].
+    pts: list[tuple[Frac, Frac] | tuple[Frac, Frac, Annotated[float, Field(ge=-2.0, le=40.0)]]] = (
+        Field(min_length=2, max_length=24)
+    )
+    # Radius at the first point and at the last, in squares.
+    r0: float = Field(ge=0.03, le=4.0)
+    r1: Optional[float] = Field(default=None, ge=0.02, le=4.0)
+
+
+class SceneTrunk(_Part):
+    """A great tree trunk standing on the picture, hollow at the foot when it has a gap."""
+
+    u: Frac
+    v: Frac
+    # Radius at head height and total height, in squares.
+    r: float = Field(ge=0.2, le=8.0)
+    h: float = Field(ge=1.0, le=40.0)
+    # A doorway in the foot: which way it faces (degrees, 0 = down the picture, 90 = right)
+    # and how wide (degrees) and tall (squares) it is.
+    gap_at: Optional[float] = Field(default=None, ge=-360.0, le=360.0)
+    gap_wide: float = Field(default=70.0, ge=10.0, le=200.0)
+    gap_high: float = Field(default=2.0, ge=0.5, le=8.0)
+    # How many great boughs leave the trunk near the top.
+    boughs: int = Field(default=7, ge=0, le=16)
+
+
+class SceneLamp(_Part):
+    """A small warm light. It never casts a shadow."""
+
+    u: Frac
+    v: Frac
+    # Height above the floor it stands over, in squares.
+    y: float = Field(default=1.6, ge=0.0, le=30.0)
+    colour: Optional[Colour] = None
+    # Hung from above on a cord, or standing on a post.
+    hang: bool = True
+
+
+class SceneCanopy(_Part):
+    """Leaves overhead, their shade on the ground, and what hangs and falls from them."""
+
+    # Height of the lowest leaves, in squares.
+    h: float = Field(default=9.0, ge=3.0, le=40.0)
+    # How much of the sky the leaves cover, 0 to 1.
+    cover: float = Field(default=0.55, ge=0.0, le=1.0)
+    # Clearings: [u, v, radius in squares]. Fewer leaves hang over these.
+    open: list[tuple[Frac, Frac, Annotated[float, Field(ge=0.5, le=40.0)]]] = Field(
+        default_factory=list, max_length=12
+    )
+    # Hanging strands round the edge: how many, and how long in squares.
+    strands: int = Field(default=0, ge=0, le=4000)
+    strand_len: float = Field(default=4.0, ge=0.5, le=20.0)
+    # Shafts of light through the gaps, and leaves drifting down.
+    shafts: int = Field(default=0, ge=0, le=12)
+    falling: int = Field(default=0, ge=0, le=400)
+    leaf: Optional[Colour] = None
+
+
+class SceneView(_Part):
+    """A camera position: the point it looks at, and where it stands relative to that point."""
+
+    at: UV
+    eye: tuple[float, float, float]
+
+    @field_validator("eye")
+    @classmethod
+    def _eye_in_reach(cls, v: tuple[float, float, float]) -> tuple[float, float, float]:
+        if any(abs(c) > 200 for c in v) or v[1] < 0.2:
+            raise ValueError("eye must be above the floor and within 200 squares")
+        return v
+
+
+class MapScene(_Part):
+    """Everything the immersive table builds for one battle map."""
+
+    # Daylight from one sun, or a dark place lit by its lamps.
+    light: Literal["day", "torches"] = "day"
+    sky: Optional[Colour] = None
+    sun: Optional[Colour] = None
+    haze: Optional[float] = Field(default=None, ge=0.0, le=0.2)
+    weather: Optional[Weather] = None
+    # What is in the air once the DM's darkness dial passes a third.
+    evening_weather: Optional[Weather] = None
+    # The part of the picture that is map: [u0, v0, u1, v1]. Outside it (a scan's paper margin,
+    # a title) the picture fades into ground.
+    edge: Optional[tuple[Frac, Frac, Frac, Frac]] = None
+    ground: Optional[Colour] = None
+    # The ground is the picture itself, or a built forest floor laid out from it.
+    surface: Literal["picture", "built"] = "picture"
+    # A point where the picture's own grid lines cross, so drawn lines can land on them.
+    grid_at: Optional[UV] = None
+    # Standing trees beyond the picture, to close the view.
+    woods: int = Field(default=0, ge=0, le=120)
+    decks: list[SceneDeck] = Field(default_factory=list, max_length=40)
+    spans: list[SceneSpan] = Field(default_factory=list, max_length=40)
+    limbs: list[SceneLimb] = Field(default_factory=list, max_length=80)
+    trunks: list[SceneTrunk] = Field(default_factory=list, max_length=8)
+    lamps: list[SceneLamp] = Field(default_factory=list, max_length=24)
+    canopy: Optional[SceneCanopy] = None
+    view: Optional[SceneView] = None
+    views: dict[str, SceneView] = Field(default_factory=dict)
+    # The camera comes down through the leaves when the map first opens.
+    arrive: bool = False
+
+    @field_validator("views")
+    @classmethod
+    def _views_named(cls, v: dict[str, SceneView]) -> dict[str, SceneView]:
+        if len(v) > 16:
+            raise ValueError("at most 16 named views")
+        for name in v:
+            if not (0 < len(name) <= 24) or not name.replace("-", "").replace("_", "").isalnum():
+                raise ValueError("a view's name is letters, digits, - and _, up to 24")
+        return v
+
+    @model_validator(mode="after")
+    def _edge_ordered_and_small(self) -> "MapScene":
+        if self.edge and not (self.edge[0] < self.edge[2] and self.edge[1] < self.edge[3]):
+            raise ValueError("edge is [u0, v0, u1, v1] with u0 < u1 and v0 < v1")
+        size = len(json.dumps(self.model_dump(exclude_defaults=True), separators=(",", ":")))
+        if size > MAX_SCENE_BYTES:
+            raise ValueError(f"scene data is {size} bytes; the limit is {MAX_SCENE_BYTES}")
+        return self
+
+    def stored(self) -> dict:
+        """The scene as it is kept on the row: plain JSON, defaults left out."""
+        return self.model_dump(mode="json", exclude_defaults=True)

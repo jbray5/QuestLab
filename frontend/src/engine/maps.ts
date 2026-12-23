@@ -77,6 +77,79 @@ export interface Person {
   y?: number;
 }
 
+/**
+ * A raised floor with any outline (Plan 149): the picture's own shape, lifted.
+ * `pts` are picture fractions, in order round the outline.
+ */
+export interface Deck {
+  pts: [number, number][];
+  /** Height in world units. */
+  h: number;
+  /** Timber posts under the corners. */
+  posts?: boolean;
+}
+
+/** A way between heights (Plan 149): its centre line, its width, and the height at each end. */
+export interface Span {
+  kind: "ladder" | "stairs" | "bridge";
+  pts: [number, number][];
+  /** Width in world units. */
+  w: number;
+  h0: number;
+  h1: number;
+  /** A bridge: how far its middle rises above the line between its ends. */
+  arch: number;
+}
+
+/**
+ * A limb (Plan 149): a tapered length of bark along a line of points. Lying on
+ * the ground it is a great surface vein of the tree; lifted, it is a bough.
+ * Each point is [u, v, height of its centre].
+ */
+export interface Limb {
+  pts: [number, number, number][];
+  /** Radius at the first point and at the last, in world units. */
+  r0: number;
+  r1: number;
+}
+
+/** A great trunk standing on the picture (Plan 149). */
+export interface Trunk {
+  u: number;
+  v: number;
+  /** Radius at head height, and total height, in world units. */
+  r: number;
+  h: number;
+  /** A doorway in the foot: where it faces (radians; 0 is down the picture), how wide, how tall. */
+  gapAt?: number;
+  gapWide: number;
+  gapHigh: number;
+  boughs: number;
+}
+
+/** A small warm light that never casts a shadow (Plan 149). */
+export interface Lamp {
+  u: number;
+  v: number;
+  /** Height above the floor it stands over. */
+  y: number;
+  colour?: string;
+  hang: boolean;
+}
+
+/** Leaves overhead, and what hangs and falls from them (Plan 149). */
+export interface Canopy {
+  h: number;
+  cover: number;
+  /** Clearings, as [u, v, radius in world units]. */
+  open: [number, number, number][];
+  strands: number;
+  strandLen: number;
+  shafts: number;
+  falling: number;
+  leaf?: string;
+}
+
 export interface MapDef {
   id: string;
   name: string;
@@ -139,18 +212,102 @@ export interface MapDef {
   looks?: Record<string, { at: [number, number]; eye: [number, number, number] }>;
   /** Where the character starts. */
   start: [number, number];
+  /**
+   * Plan 149 — scene data that came with the battle map, not from a file here.
+   * Figures stand exactly where their tokens are (`free`): a map with its grid
+   * drawn in is not aligned to the engine's cells.
+   */
+  free?: boolean;
+  /** What the ground is: the picture itself, or a built forest floor with the picture as its plan. */
+  surface?: "picture" | "built";
+  /** A point where the picture's own grid lines cross, so drawn lines can land on them. */
+  gridAt?: [number, number];
+  decks?: Deck[];
+  spans?: Span[];
+  limbs?: Limb[];
+  trunks?: Trunk[];
+  lamps?: Lamp[];
+  canopy?: Canopy;
+  /** The part of the picture that is map, [u0, v0, u1, v1]; outside it the picture fades into ground. */
+  edge?: [number, number, number, number];
+  groundTint?: string;
+  /** Standing trees beyond the picture. */
+  woods?: number;
+  /** The sun's colour on a day map. */
+  sun?: string;
+  /** What is in the air once the darkness dial passes a third. */
+  eveningWeather?: MapDef["weather"];
+  /** The darkness dial turns the day to moonlight, rather than only dimming it. */
+  dusk?: boolean;
+  /** The camera comes down through the leaves when the map first opens. */
+  arrive?: boolean;
+}
+
+/** Is a picture point inside an outline? (Even-odd; the outline closes itself.) */
+export function insideOutline(pts: [number, number][], u: number, v: number): boolean {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [ui, vi] = pts[i];
+    const [uj, vj] = pts[j];
+    if (vi > v !== vj > v && u < ((uj - ui) * (v - vi)) / (vj - vi) + ui) inside = !inside;
+  }
+  return inside;
+}
+
+/**
+ * Where a world point falls along a span: how far along (0 to 1) and how far
+ * to the side, in world units. Null when the span has no length.
+ */
+export function alongSpan(m: MapDef, s: Span, x: number, z: number): { t: number; off: number } | null {
+  let total = 0;
+  const pts = s.pts.map(([u, v]) => toWorld(m, u, v));
+  for (let i = 1; i < pts.length; i++) total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+  if (total < 1e-6) return null;
+  let best: { t: number; off: number } | null = null;
+  let run = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, az] = pts[i - 1];
+    const [bx, bz] = pts[i];
+    const dx = bx - ax;
+    const dz = bz - az;
+    const len = Math.hypot(dx, dz);
+    if (len < 1e-6) continue;
+    const k = clamp(((x - ax) * dx + (z - az) * dz) / (len * len), 0, 1);
+    const off = Math.hypot(x - (ax + dx * k), z - (az + dz * k));
+    if (!best || off < best.off) best = { t: (run + len * k) / total, off };
+    run += len;
+  }
+  return best;
+}
+
+/** How high a span stands at a point along it. */
+export function spanHeight(s: Span, t: number): number {
+  return s.h0 + (s.h1 - s.h0) * t + s.arch * Math.sin(Math.PI * t);
 }
 
 /**
  * How high the floor is at a point on the picture, in world units.
  *
- * Zero unless the map has platforms and the point is inside one; where they
- * overlap the highest wins, so a dais inside a terrace reads correctly.
+ * Zero unless the point is on something raised: a platform, a deck, a ladder
+ * or a bridge. Where they overlap the highest wins, so a dais inside a terrace
+ * reads correctly and a ladder's top meets its deck.
  */
 export function groundAt(m: MapDef, u: number, v: number): number {
   let y = 0;
   for (const p of m.platforms ?? []) {
     if (u >= p.u0 && u <= p.u1 && v >= p.v0 && v <= p.v1 && p.h > y) y = p.h;
+  }
+  for (const d of m.decks ?? []) {
+    if (d.h > y && insideOutline(d.pts, u, v)) y = d.h;
+  }
+  if (m.spans?.length) {
+    const [x, z] = toWorld(m, u, v);
+    for (const s of m.spans) {
+      const at = alongSpan(m, s, x, z);
+      if (!at || at.off > s.w / 2) continue;
+      const sy = spanHeight(s, at.t);
+      if (sy > y) y = sy;
+    }
   }
   return y;
 }

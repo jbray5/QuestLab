@@ -53,14 +53,14 @@ export function Director({
       if (!follow && nonce === 0) return;
       target = at;
     }
-    const toTgt = new THREE.Vector3(target.x, 0.7, target.z);
+    const toTgt = new THREE.Vector3(target.x, target.y + 0.7, target.z);
     // Keep the DM's current bearing; only the distance and height are ours.
     const dir = new THREE.Vector3().subVectors(camera.position, controls.target);
     dir.y = 0;
     if (dir.lengthSq() < 0.01) dir.set(0.4, 0, 1);
     dir.normalize();
     const toPos = toTgt.clone().addScaledVector(dir, DISTANCE);
-    toPos.y = HEIGHT;
+    toPos.y = target.y + HEIGHT;
     glide.current = { t: 0, fromPos: camera.position.clone(), fromTgt: controls.target.clone(), toPos, toTgt };
   }, [at, nonce, follow, focus, camera, controls]);
 
