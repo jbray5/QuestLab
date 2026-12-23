@@ -58,7 +58,7 @@ from domain.side_quest import (
     SideQuestConflictError,
     SideQuestNotFoundError,
 )
-from domain.table_state import PlayerTokenMove
+from domain.table_state import PlayerFloorChange, PlayerTokenMove
 from services import (
     arena_service,
     beta_service,
@@ -813,6 +813,26 @@ def move_own_token(pc_id: PlayPcId, body: PlayerTokenMove, db: DB) -> dict:
     """
     try:
         return player_service.move_own_token(db, pc_id, body.session_id, body.x, body.y)
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
+
+
+@router.post("/play/{pc_id}/table/floor")
+def change_floor(pc_id: PlayPcId, body: PlayerFloorChange, db: DB) -> dict:
+    """A player takes the party to another floor of the map that is showing (Plan 149).
+
+    Args:
+        pc_id: UUID of the player character (the capability).
+        body: Session id and the floor to go to.
+        db: Database session.
+
+    Returns:
+        ``{"floor_id", "moved"}``.
+    """
+    try:
+        return player_service.change_floor(db, pc_id, body.session_id, body.floor_id)
     except PermissionError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
     except ValueError as exc:

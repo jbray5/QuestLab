@@ -3,8 +3,9 @@ import * as THREE from "three";
 import type { TableMapSummary, TableProjection, TableToken } from "../api/types";
 import { DEFAULT_HEIGHT_FT } from "./heights";
 import type { MapDef } from "./maps";
-import { snapToCell, toWorld } from "./maps";
+import { groundAt, snapToCell, toWorld } from "./maps";
 import { MAPS } from "./registry";
+import { readScene } from "./sceneData";
 
 /**
  * A session's table, as the engine sees it (Plan 109).
@@ -20,12 +21,17 @@ import { MAPS } from "./registry";
 export function resolveMap(m: TableMapSummary): MapDef {
   const known = Object.values(MAPS).find((d) => d.battleMapIds?.includes(m.id));
   if (known) return known;
-  // No scene data yet: the picture as a lit floor, sized by its grid.
+  // No scene file here: the picture as a lit floor, sized by its grid.
   const grid = m.grid_size && m.grid_size > 0 ? m.grid_size : Math.round(Math.min(m.width, m.height) / 16);
-  const w = Math.max(4, Math.round(m.width / grid));
-  const h = Math.max(4, Math.round(m.height / grid));
+  // Plan 149 — the map may carry its own scene. A grid drawn into the art is
+  // not aligned to whole cells, so the floor keeps its exact size in squares
+  // and the figures stand where their tokens are.
+  const scene = readScene(m.scene);
+  const free = !!scene || !!m.grid_drawn;
+  const w = Math.max(4, free ? m.width / grid : Math.round(m.width / grid));
+  const h = Math.max(4, free ? m.height / grid : Math.round(m.height / grid));
   const span = Math.max(w, h);
-  return {
+  const base: MapDef = {
     id: `map:${m.id}`,
     name: m.name || "the table",
     battleMapIds: [m.id],
@@ -40,7 +46,9 @@ export function resolveMap(m: TableMapSummary): MapDef {
     look: [0.5, 0.5],
     eye: [span * 0.05, span * 0.62, span * 0.58],
     start: [0.5, 0.5],
+    free,
   };
+  return scene ? { ...base, ...scene, dusk: true } : base;
 }
 
 /** A picture-pixel point as fractions of the picture, clamped onto it. */
@@ -48,11 +56,26 @@ export function pixelToUV(m: TableMapSummary, x: number, y: number): [number, nu
   return [Math.min(1, Math.max(0, x / Math.max(1, m.width))), Math.min(1, Math.max(0, y / Math.max(1, m.height)))];
 }
 
-/** The cell under a picture-pixel point. Tokens are image pixels; the engine is cells. */
+/**
+ * The cell under a picture-pixel point. Tokens are image pixels; the engine is
+ * cells. Its `y` is the height of the floor there (a deck, a ladder), which the
+ * figure's own walk follows; a `free` map keeps the exact point instead of a cell.
+ */
 export function pixelToCell(map: MapDef, m: TableMapSummary, x: number, y: number): THREE.Vector3 {
   const [u, v] = pixelToUV(m, x, y);
   const [wx, wz] = toWorld(map, u, v);
-  return snapToCell(map, new THREE.Vector3(wx, 0, wz));
+  const floorY = groundAt(map, u, v);
+  if (map.free) return new THREE.Vector3(wx, floorY, wz);
+  const cell = snapToCell(map, new THREE.Vector3(wx, 0, wz));
+  cell.y = floorY;
+  return cell;
+}
+
+/** The picture-pixel point under a world point: where a click on the floor is, in the table's own terms (Plan 149). */
+export function worldToPixel(map: MapDef, m: TableMapSummary, p: THREE.Vector3): [number, number] {
+  const u = Math.min(1, Math.max(0, p.x / map.w + 0.5));
+  const v = Math.min(1, Math.max(0, p.z / map.h + 0.5));
+  return [u * m.width, v * m.height];
 }
 
 /** Everything the engine draws for one token. */

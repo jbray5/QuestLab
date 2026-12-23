@@ -265,6 +265,8 @@ def patch_duckdb_schema() -> None:
         "ALTER TABLE battle_maps ADD COLUMN IF NOT EXISTS floor_order INTEGER DEFAULT 0",
         "ALTER TABLE battle_maps ADD COLUMN IF NOT EXISTS floor_name VARCHAR(80)",
         "ALTER TABLE battle_maps ADD COLUMN IF NOT EXISTS floor_hidden BOOLEAN DEFAULT FALSE",
+        # 0071 — Plan 149: scene data for the immersive table
+        "ALTER TABLE battle_maps ADD COLUMN IF NOT EXISTS scene JSON",
         # 0035 — 2024 PHB recovery numbers (Paladin CD 2 uses; the
         # regain-one-on-short-rest pattern for CD + Second Wind).
         # seed_catalog() only fires on an empty table, so already-seeded

@@ -119,6 +119,17 @@ class TableStateUpdate(BaseModel):
     map_shelf: Optional[list[str]] = PydField(default=None, max_length=60)
 
 
+class TableFloor(BaseModel):
+    """One floor the party can go to from the map that is showing (Plan 149).
+
+    Only floors the DM has not hidden are ever listed: a hidden floor is not
+    in the list at all, with or without a flag.
+    """
+
+    id: uuid.UUID
+    name: str = ""
+
+
 class TableMap(BaseModel):
     """Resolved active-map summary embedded in the projection."""
 
@@ -138,6 +149,11 @@ class TableMap(BaseModel):
     video_url: Optional[str] = None
     # Plan 148 — the grid is drawn into the art; draw no lines over it.
     grid_drawn: bool = False
+    # Plan 149 — what the immersive table builds on the picture (domain/map_scene.py).
+    scene: Optional[dict] = None
+    # Plan 149 — the floors of this board the party can walk to, this one
+    # included, in order. Empty for a map without floors.
+    floors: list[TableFloor] = PydField(default_factory=list)
 
 
 class InitiativeEntry(BaseModel):
@@ -165,6 +181,26 @@ class PlayerTokenMove(BaseModel):
     """A player dragging their own token on the remote table (Plan 83)."""
 
     session_id: uuid.UUID
+    x: float = PydField(ge=0, le=50000)
+    y: float = PydField(ge=0, le=50000)
+
+
+class PlayerFloorChange(BaseModel):
+    """A player taking the party to another floor, from their own link (Plan 149)."""
+
+    session_id: uuid.UUID
+    floor_id: uuid.UUID
+
+
+class FloorChange(BaseModel):
+    """The party going to another floor, asked for at the shared table screen (Plan 149)."""
+
+    floor_id: uuid.UUID
+
+
+class TurnTokenMove(BaseModel):
+    """Whoever's turn it is, moved from the shared table screen (Plan 149)."""
+
     x: float = PydField(ge=0, le=50000)
     y: float = PydField(ge=0, le=50000)
 

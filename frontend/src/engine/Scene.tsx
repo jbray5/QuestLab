@@ -6,6 +6,9 @@ import { BuiltFloor } from "./BuiltScene";
 import { Exits } from "./Exits";
 import type { Fog } from "./fogOfWar";
 import { CellMarker, GridOverlay } from "./grid";
+import { Grove } from "./grove/Grove";
+import { groveLight } from "./grove/daylight";
+import { GroveLight } from "./grove/Light";
 import { HybridFloor } from "./HybridScene";
 import type { MapDef } from "./maps";
 import { toWorld } from "./maps";
@@ -85,65 +88,78 @@ export function MapScene({
   const overcast = weather === "rain" || weather === "snow";
   const dim = (1 - 0.85 * Math.min(1, Math.max(0, darkness))) * (overcast ? 0.8 : 1);
   const click = onFloorClick ?? (() => {});
+  // Plan 149 — a map with scene data can stand on a built forest floor; `painted` asks for its picture instead.
+  const built = map.surface === "built" && !painted;
+  const grown = !!(map.decks?.length || map.spans?.length || map.trunks?.length || map.limbs?.length || map.canopy || map.woods || map.lamps?.length);
   const usePicture = (painted || map.painted) && !!map.url;
+  // A day map whose scene asks for it runs the whole day on the darkness dial: gold, dusk, moonlight.
+  const dusk = day && grown && !!map.dusk;
   const bg = map.sky ?? (day ? (overcast ? "#0c0f14" : "#10141c") : "#05060a");
-  const inTheAir = weather && weather !== "none" ? weather : (map.weather ?? null);
+  const evening = dusk && darkness > 0.33 ? (map.eveningWeather ?? null) : null;
+  const inTheAir = weather && weather !== "none" ? weather : (evening ?? map.weather ?? null);
+  const daylight = dusk ? groveLight(map, darkness, overcast).day : day ? dim : 0;
   const shown = useMemo(() => visiblePart(map, fog), [map, fog]);
   const { fast } = useQuality();
   return (
     <>
-      <color attach="background" args={[bg]} />
-      {/* Plan 112 — image-based light: a dim night sky under the torches, a dawn for day maps, so leather, plate and skin reflect a room rather than a void. */}
-      <Environment preset={day ? "dawn" : "night"} environmentIntensity={(day ? (overcast ? 0.35 : 0.55) : 0.28) * dim} />
-      <fogExp2 attach="fog" args={[bg, map.fog ?? (day ? (overcast ? 0.02 : 0.012) : 0.03)]} />
-      {day ? (
-        <>
-          {/* A lit outdoor rig for a map with no scene data: a low sun and sky. */}
-          <hemisphereLight args={[map.moon ?? (overcast ? "#8f9aad" : "#b9c8e6"), "#4a3a2a", 0.55 * dim]} />
-          <ambientLight intensity={0.22 * dim} />
-          <directionalLight
-            position={[map.w * 0.35, map.w * 0.8, map.h * 0.3]}
-            intensity={(overcast ? 1.0 : 1.7) * dim}
-            color={overcast ? "#c9d2e0" : "#ffe2b8"}
-            castShadow
-            shadow-mapSize={[2048, 2048]}
-            shadow-camera-left={-map.w * 0.6}
-            shadow-camera-right={map.w * 0.6}
-            shadow-camera-top={map.h * 0.6}
-            shadow-camera-bottom={-map.h * 0.6}
-            shadow-camera-far={map.w * 3}
-            shadow-bias={-0.0015}
-          />
-        </>
+      {dusk ? (
+        <GroveLight map={map} darkness={darkness} overcast={overcast} />
       ) : (
         <>
-          {/* Moonlight through the gaps, faint. The torches do the work. */}
-          <hemisphereLight args={[map.moon ?? "#3b4a6b", "#0b0908", 0.14 * dim]} />
-          <ambientLight intensity={0.05 * dim} />
-          {/* The one shadow: a soft warm key from high over the room. Point-light shadows cost six
-              renders per torch and pinned the CPU; this is one render and grounds every figure. */}
-          {!fast && (
-            <directionalLight
-              position={[map.w * 0.5 + map.w * 0.25, map.w * 0.9, map.h * 0.5 + map.h * 0.35]}
-              target-position={[map.w * 0.5, 0, map.h * 0.5]}
-              intensity={0.55 * dim}
-              color="#ffc98a"
-              castShadow
-              shadow-mapSize={[2048, 2048]}
-              shadow-camera-left={-map.w * 0.6}
-              shadow-camera-right={map.w * 0.6}
-              shadow-camera-top={map.h * 0.6}
-              shadow-camera-bottom={-map.h * 0.6}
-              shadow-camera-far={map.w * 3}
-              shadow-bias={-0.0006}
-              shadow-normalBias={0.02}
-              shadow-radius={6}
-              shadow-blurSamples={12}
-            />
+          <color attach="background" args={[bg]} />
+          {/* Plan 112 — image-based light: a dim night sky under the torches, a dawn for day maps, so leather, plate and skin reflect a room rather than a void. */}
+          <Environment preset={day ? "dawn" : "night"} environmentIntensity={(day ? (overcast ? 0.35 : 0.55) : 0.28) * dim} />
+          <fogExp2 attach="fog" args={[bg, map.fog ?? (day ? (overcast ? 0.02 : 0.012) : 0.03)]} />
+          {day ? (
+            <>
+              {/* A lit outdoor rig for a map with no scene data: a low sun and sky. */}
+              <hemisphereLight args={[map.moon ?? (overcast ? "#8f9aad" : "#b9c8e6"), "#4a3a2a", 0.55 * dim]} />
+              <ambientLight intensity={0.22 * dim} />
+              <directionalLight
+                position={[map.w * 0.35, map.w * 0.8, map.h * 0.3]}
+                intensity={(overcast ? 1.0 : 1.7) * dim}
+                color={overcast ? "#c9d2e0" : (map.sun ?? "#ffe2b8")}
+                castShadow
+                shadow-mapSize={[2048, 2048]}
+                shadow-camera-left={-map.w * 0.6}
+                shadow-camera-right={map.w * 0.6}
+                shadow-camera-top={map.h * 0.6}
+                shadow-camera-bottom={-map.h * 0.6}
+                shadow-camera-far={map.w * 3}
+                shadow-bias={-0.0015}
+              />
+            </>
+          ) : (
+            <>
+              {/* Moonlight through the gaps, faint. The torches do the work. */}
+              <hemisphereLight args={[map.moon ?? "#3b4a6b", "#0b0908", 0.14 * dim]} />
+              <ambientLight intensity={0.05 * dim} />
+              {/* The one shadow: a soft warm key from high over the room. Point-light shadows cost six
+                  renders per torch and pinned the CPU; this is one render and grounds every figure. */}
+              {!fast && (
+                <directionalLight
+                  position={[map.w * 0.5 + map.w * 0.25, map.w * 0.9, map.h * 0.5 + map.h * 0.35]}
+                  target-position={[map.w * 0.5, 0, map.h * 0.5]}
+                  intensity={0.55 * dim}
+                  color="#ffc98a"
+                  castShadow
+                  shadow-mapSize={[2048, 2048]}
+                  shadow-camera-left={-map.w * 0.6}
+                  shadow-camera-right={map.w * 0.6}
+                  shadow-camera-top={map.h * 0.6}
+                  shadow-camera-bottom={-map.h * 0.6}
+                  shadow-camera-far={map.w * 3}
+                  shadow-bias={-0.0006}
+                  shadow-normalBias={0.02}
+                  shadow-radius={6}
+                  shadow-blurSamples={12}
+                />
+              )}
+            </>
           )}
         </>
       )}
-      {usePicture && map.url ? (
+      {built ? null : usePicture && map.url ? (
         <HybridFloor map={map} url={map.url} onClick={click} />
       ) : (
         <BuiltFloor map={map} onClick={click} />
@@ -154,6 +170,7 @@ export function MapScene({
           <meshBasicMaterial color="#020306" transparent alphaMap={fog.mask} opacity={0.985} depthWrite={false} />
         </mesh>
       )}
+      {grown && <Grove map={map} built={built} day={daylight} onClick={click} />}
       <Walls map={shown} />
       {shown.torches.map(([u, v, shadow, kind, color], i) => {
         const [x, z] = toWorld(map, u, v);

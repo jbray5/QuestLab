@@ -1,4 +1,5 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useEffect, useState } from "react";
 
 import type { InitiativeEntry, TableProjection } from "../../api/types";
 import type { TableRoll } from "./DiceCinematic";
@@ -18,6 +19,10 @@ interface Props {
   open: boolean;
   onToggle: () => void;
   canDrag: boolean;
+  /** Plan 149 — false while a fight is running and it is someone else's turn. */
+  myTurn?: boolean;
+  /** Plan 149 — take the whole party to another open floor of this map. Resolves to a refusal's words, or nothing. */
+  onFloor?: (floorId: string) => Promise<string | void>;
 }
 
 const CSS = `
@@ -56,6 +61,13 @@ const CSS = `
 .ql-roll-what { font-size: 0.7rem; color: #9a9078; }
 .ql-roll-total { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-family: var(--font-story); font-size: 1.25rem; color: #d6af36; font-variant-numeric: tabular-nums; }
 .ql-roll-total.nat20 { color: #6fbf73; } .ql-roll-total.nat1 { color: #ef5350; }
+.ql-floors { display: flex; flex-direction: column; gap: 6px; padding: 0 10px 10px; }
+.ql-floors button { text-align: left; min-height: 44px; border-radius: 10px; padding: 6px 12px; font-size: 0.92rem; cursor: pointer;
+  font-family: var(--font-ui); color: #f0e6c8; background: rgba(20,16,30,0.6); border: 1px solid rgba(240,230,200,0.18); }
+.ql-floors button.here { border-color: #d6af36; background: rgba(214,175,54,0.12); cursor: default; }
+.ql-floors button.armed { border-color: #d6af36; color: #ffe9a8; }
+.ql-floors button:disabled:not(.here) { opacity: 0.5; cursor: default; }
+.ql-floors small { color: #b3a789; font-size: 0.78rem; padding: 0 4px; }
 .ql-remote-foot { margin-top: auto; padding: 8px 14px 12px; font-size: 0.72rem; color: #8f8670; border-top: 1px solid rgba(240,230,200,0.08); }
 `;
 
@@ -65,8 +77,22 @@ function hpClass(e: InitiativeEntry): string {
   return f <= 0.25 ? "crit" : f <= 0.5 ? "low" : "";
 }
 
-export default function RemotePanel({ projection, rolls, pcId, open, onToggle, canDrag }: Props) {
+export default function RemotePanel({ projection, rolls, pcId, open, onToggle, canDrag, myTurn = true, onFloor }: Props) {
   const rows = projection.initiative;
+  const floors = projection.map?.floors ?? [];
+  // A floor change moves everyone, so it takes two taps: the first asks.
+  const [armed, setArmed] = useState<string | null>(null);
+  const [floorNote, setFloorNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!armed) return;
+    const t = window.setTimeout(() => setArmed(null), 5000);
+    return () => window.clearTimeout(t);
+  }, [armed]);
+  const go = (id: string) => {
+    setArmed(null);
+    setFloorNote(null);
+    void onFloor?.(id).then((refused) => setFloorNote(refused || null));
+  };
   return (
     <>
       <style>{CSS}</style>
@@ -117,6 +143,24 @@ export default function RemotePanel({ projection, rolls, pcId, open, onToggle, c
             {projection.map ? "No fight right now. When one starts, the order shows here." : "Waiting for the DM to set the scene…"}
           </div>
         )}
+        {onFloor && floors.length > 1 && (
+          <>
+            <div className="ql-remote-head" style={{ paddingTop: 6 }}>
+              <h3>Floors</h3>
+            </div>
+            <div className="ql-floors">
+              {[...floors].reverse().map((f) => {
+                const here = f.id === projection.map?.id;
+                return (
+                  <button key={f.id} className={here ? "here" : armed === f.id ? "armed" : ""} disabled={here || projection.combat_running} onClick={() => (armed === f.id ? go(f.id) : setArmed(f.id))}>
+                    {armed === f.id ? `Go to ${f.name || "this floor"}? Everyone follows.` : `${f.name || "Floor"}${here ? " · here" : ""}`}
+                  </button>
+                );
+              })}
+              {projection.combat_running ? <small>Floors wait for the fight to end.</small> : floorNote ? <small>{floorNote}</small> : null}
+            </div>
+          </>
+        )}
         <div className="ql-remote-head" style={{ paddingTop: 6 }}>
           <h3>Rolls</h3>
         </div>
@@ -142,9 +186,13 @@ export default function RemotePanel({ projection, rolls, pcId, open, onToggle, c
           </div>
         )}
         <div className="ql-remote-foot">
-          {canDrag
-            ? "Drag your own token to move. Only yours moves."
-            : "Your token isn't on the map yet. Ask your DM to place the party."}
+          {!canDrag
+            ? "Your token isn't on the map yet. Ask your DM to place the party."
+            : !myTurn
+              ? "A fight is on. Your token moves on your turn."
+              : projection.combat_running
+                ? "Your turn. Drag your token to move."
+                : "Drag your own token to move. Only yours moves."}
         </div>
       </aside>
       <button className="ql-remote-tab" onClick={onToggle} title={open ? "Hide the panel" : "Show the turn order and rolls"}>

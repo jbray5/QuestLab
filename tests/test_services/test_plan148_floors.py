@@ -2,7 +2,7 @@
 
 The table projection is what every player screen reads, with no sign-in. These
 tests pin what must never be in it: a map's DM-only picture, anything about a
-floor the table is not on, and anything at all about a hidden floor.
+floor the table is not on beyond its name (Plan 149), and anything at all about a hidden floor.
 """
 
 import json
@@ -291,18 +291,21 @@ class TestFloorsOnTheTable:
         shown = table_svc.get_projection(duckdb_session, gs.id).map
         assert (shown.image_url, shown.width, shown.grid_size) == (CELLAR_ART, 1200, 60)
 
-    def test_projection_says_nothing_of_the_other_floor(self, duckdb_session: Session):
-        """On one floor, no id, name or picture of another is in the payload."""
+    def test_projection_names_an_open_floor_and_sends_nothing_else_of_it(
+        self, duckdb_session: Session
+    ):
+        """Plan 149: an open floor is listed so the party can walk to it. Not its picture."""
         dm = _dm()
         _campaign, gs, ground, cellar = self._board(duckdb_session, dm)
         table_svc.update_table_state(
             duckdb_session, gs.id, dm, TableStateUpdate(active_map_id=ground.id)
         )
+        shown = table_svc.get_projection(duckdb_session, gs.id).map
+        assert [f.id for f in shown.floors] == [ground.id, cellar.id]
         text = _projection_text(duckdb_session, gs.id)
-        assert str(cellar.id) not in text
-        assert "Storeroom" not in text
         assert CELLAR_ART not in text
-        assert "floor" not in text.replace('"floor": null', "")
+        # The other floor's id is in the list of floors and nowhere else.
+        assert text.count(str(cellar.id)) == 1
 
     def test_tokens_stay_on_their_floor(self, duckdb_session: Session):
         """A token placed on one floor is not on the other, and keeps its spot."""

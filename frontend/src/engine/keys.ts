@@ -9,6 +9,7 @@ export const KEY_HELP: [string, string][] = [
   ["drag · middle drag", "orbit"],
   ["right drag", "pan"],
   ["double-click", "look there"],
+  ["M", "move your figure: then click where it goes"],
   ["F2", "the board's view"],
   ["Space", "hide the interface · hold to peek"],
   ["Tab", "names on / off"],
