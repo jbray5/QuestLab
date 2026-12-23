@@ -3,6 +3,9 @@
 ## Status
 [ ] Not started  [x] In progress  [ ] Blocked  [ ] Complete
 
+**Paused after step 1 (2026-12-23)** while a native-engine build of the same scene is tried for
+comparison. The WebGL table remains the default either way.
+
 **Started:** 2026-12-23
 **Last updated:** 2026-12-23
 **Implemented by:** Claude
@@ -46,8 +49,9 @@ Step 1, the same table on the new renderer (this commit):
 - [x] Docs: immersive guide, codemap
 
 Still to do, in order:
-- [ ] Light balance: the ground under the leaves is darker than on WebGL (the leaves' shadow falls
-      heavier). Match it, then decide what the new look should be
+- [x] Light balance, first part: the leaves' shadow landed at full strength where on WebGL it only
+      mottles the ground. It is thinned to match (`thinShadow`, a scatter kept in the sun's picture)
+- [ ] Light balance, the rest: still a little darker than WebGL overall (contact shade, corners)
 - [ ] Bounce light worked out when a floor loads and kept, not every frame: the scene is still,
       so the per-frame pass is paying for something that does not change
 - [ ] Depth of field when a figure is framed, the tilt-shift when nobody is, and the film grain

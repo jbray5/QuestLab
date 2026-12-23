@@ -90,6 +90,12 @@ twins.see = (mat: Material, opts: SeeOptions) => {
   m.maskShadowNode = bool(true) as unknown as Mask;
 };
 
+twins.thinShadow = (mat: Material, share: number) => {
+  // In the sun's picture, keep a scatter of the card's points; the shadow's blur turns that into a lighter shade.
+  const scatter = fract(float(52.9829189).mul(fract(dot(screenCoordinate.xy, vec2(0.06711056, 0.00583715)))));
+  (mat as Noded).maskShadowNode = scatter.lessThan(share) as unknown as Mask;
+};
+
 twins.moss = (mat: Material, amount: number, tint: string) => {
   const m = mat as Noded;
   const green = new Color(tint);

@@ -34,6 +34,8 @@ export const twins: {
   wind?: (mat: THREE.Material, free: Free, reach: number, speed: number) => void;
   translucent?: (mat: THREE.Material, amount: number) => void;
   shade?: (mat: THREE.Material, keep: number) => void;
+  /** Leaves let most of the sun past: only `share` of a card's shadow lands. */
+  thinShadow?: (mat: THREE.Material, share: number) => void;
   /** The forest floor: grass yielding to earth where the mask says. */
   ground?: (mat: THREE.MeshStandardMaterial, g: { mask: THREE.Texture; size: THREE.Vector2; soil: { map: THREE.Texture; normalMap: THREE.Texture; roughnessMap: THREE.Texture } }) => void;
   /** A leaf falling from `top`, turning as it falls. */

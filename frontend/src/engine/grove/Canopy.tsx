@@ -28,6 +28,8 @@ function leafMaterial(map: THREE.Texture, tint: string, along: Free, reach: numb
   translucent(m, 0.42);
   wind(m, along, reach, speed);
   seeThrough(m, { near: 6, size: 1.7 });
+  // On WebGL the leaves' soft shadow only mottles the ground; the WebGPU renderer lands all of it, so it is thinned to match.
+  twins.thinShadow?.(m, Number(new URLSearchParams(window.location.search).get("gpuleaf")) || 0.3);
   return m;
 }
 
