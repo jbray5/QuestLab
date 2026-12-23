@@ -210,6 +210,15 @@ export default function TableView() {
   const myToken = myPcId ? (data?.tokens.find((t) => t.ref_id === myPcId) ?? null) : null;
   // Plan 149 — in a fight a token moves on its own turn; between fights, whenever.
   const myTurn = !data?.combat_running || (!!myPcId && data.active_token_ref === myPcId);
+  // Plan 149 — any player may take the party to another open floor between fights; the server holds the rule.
+  function leadToFloor(floorId: string): Promise<string | void> {
+    if (!pcId || !sessionId) return Promise.resolve();
+    return tableApi
+      .leadToFloor(pcId, sessionId, floorId)
+      .then(() => void refetchRef.current())
+      .catch((e: unknown) => (e instanceof Error && e.message ? e.message : "That floor can't be reached right now."));
+  }
+
   function moveMine(id: string, x: number, y: number) {
     if (!myToken || id !== myToken.id) return;
     qc.setQueryData<TableProjection>(["table-projection", sessionId], (prev) =>
@@ -320,6 +329,7 @@ export default function TableView() {
           onToggle={() => setPanelOpen((v) => !v)}
           canDrag={!!myToken}
           myTurn={myTurn}
+          onFloor={pcId && sessionId ? leadToFloor : undefined}
         />
       )}
       {lastRoll && !tracker && !(remote && panelOpen) && (

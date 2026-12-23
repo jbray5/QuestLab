@@ -104,6 +104,40 @@ about it lives in this repo; a DM's layout is the DM's.
 - `?look=<name>` on the link opens on one of the scene's named views.
 - **Flat map** (top right) is the same table as a plain 2D map, at any moment.
 
+### A map that is the inside of one tree
+
+A scene with a `hollow` is not a place with a tree on it: it is a tree.
+
+- **The hall.** `hollow` is a room inside the trunk: a thick wall of living wood
+  (`rx`, `rz`, `h`, `thick`), doorways (`doors`), a floor of boards (`boards`)
+  and a roof (`roof`). `up` lifts its floor off the ground, so the room is up in
+  the tree and the trunk runs down to its roots. With no `at` the wall runs
+  round the edge of the whole map instead.
+- **Dark and lamp-lit.** Under a roof the sun and most of the sky's light stay
+  out at every hour. The lamps burn all day: a lamp near the wall hangs from a
+  bracket grown out of it, one out in the room from a chain.
+- **Cut open.** The wall is cut the way a model of a house is: the side toward
+  the camera drops to a low rim, wherever the camera goes.
+- **Rooms on boughs.** A floor marked `grown` rides a great bough out of the
+  trunk. The bridge to it is that bough's back; fingers of it come up round the
+  floor's edge; it ends in leaf past the far side. A bridge with `cover` is a
+  hollow branch you walk through, cut open the same way as the hall.
+- **Furnished.** `dress` on a floor (or on the hall) furnishes it: `tavern`,
+  `armoury`, `larder`, `kitchen`, `hall`, `common`, `garden`. Props only, no
+  words: nothing is labelled.
+- **The curtain.** `canopy.curtain` hangs fronds to the ground round the edge of
+  the map.
+
+### Floors
+
+When the map on the table is one floor of a board with other open floors, a
+**Floors** list shows in the corner of the 3D table. Pick a floor, confirm, and
+the whole party goes: every character standing on this floor arrives together
+on that one (round its scene's `landing`, or its middle), and the table shows
+it to everyone. Any player can lead from their own window (`?pc=<key>`), or
+anyone at the shared screen. It waits for a fight to end. Hidden floors are
+never listed and cannot be reached this way; only the DM shows one.
+
 The scene's shape is `domain/map_scene.py`. Put one on a map with
 `PATCH /api/battle-maps/{id}` and `{"scene": {...}}`; an empty scene clears it.
 Every player screen receives it, so it must hold nothing the players' picture

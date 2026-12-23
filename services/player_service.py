@@ -1300,6 +1300,40 @@ def move_own_token(
     return table_service.place_pc_token(db, session_id, pc.id, x, y)
 
 
+def change_floor(
+    db: Session, pc_id: uuid.UUID, session_id: uuid.UUID, floor_id: uuid.UUID
+) -> dict[str, Any]:
+    """A player takes the party to another floor of the map that is showing (Plan 149).
+
+    Any character at the table may lead the way, on a table in their own
+    campaign. The rest is the table's rule (``table_service.party_to_floor``):
+    floors the DM has not hidden, and never during a fight.
+
+    Args:
+        db: Active database session.
+        pc_id: UUID of the player character.
+        session_id: The session whose table the player is looking at.
+        floor_id: The floor to go to.
+
+    Returns:
+        ``{"floor_id", "moved"}``.
+
+    Raises:
+        PermissionError: If the session isn't in the PC's campaign, or a fight is running.
+        ValueError: If the PC is unknown or the floor can't be reached.
+    """
+    from db.repos.adventure_repo import AdventureRepo
+    from db.repos.session_repo import SessionRepo
+    from services import table_service
+
+    pc = _get_pc_or_raise(db, pc_id)
+    game_session = SessionRepo.get_by_id(db, session_id)
+    adventure = AdventureRepo.get_by_id(db, game_session.adventure_id) if game_session else None
+    if adventure is None or adventure.campaign_id != pc.campaign_id:
+        raise PermissionError("That table isn't in your campaign.")
+    return table_service.party_to_floor(db, session_id, floor_id)
+
+
 def party_for_arena(db: Session, pc_id: uuid.UUID) -> list[dict[str, Any]]:
     """The campaign's characters, for the arena's opponent picker (Plan 101).
 

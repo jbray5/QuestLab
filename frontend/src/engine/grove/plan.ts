@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import * as THREE from "three";
 
 import type { MapDef } from "../maps";
+import { wallPlan, wallPoint } from "./geom";
 import { noise2 } from "./shader";
 
 /**
@@ -106,6 +107,16 @@ function buildPlan(map: MapDef, plan: Uint8ClampedArray | null, mw: number, mh: 
   for (const d of map.decks ?? []) {
     fillOutline(earth, mw, mh, d.pts, 0.95);
     fillOutline(shade, mw, mh, d.pts, Math.min(1, 0.45 + d.h * 0.12));
+  }
+  const wall = map.hollow?.boards ? wallPlan(map) : null;
+  if (wall) {
+    const ring: [number, number][] = [];
+    for (let i = 0; i < 48; i++) {
+      const [x, z] = wallPoint({ ...wall, a: wall.a + 0.8, b: wall.b + 0.8 }, (i / 48) * Math.PI * 2);
+      ring.push([x / map.w + 0.5, z / map.h + 0.5]);
+    }
+    fillOutline(earth, mw, mh, ring, 1);
+    fillOutline(shade, mw, mh, ring, 0.7);
   }
   for (const t of map.trunks ?? []) {
     const n = 20;

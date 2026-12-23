@@ -571,6 +571,8 @@ export interface TableMapSummary {
   grid_drawn?: boolean;
   /** Plan 149 — what the immersive table builds on the picture. Read by engine/sceneData.ts. */
   scene?: unknown;
+  /** Plan 149 — the floors of this board the party can walk to, this one included. Hidden floors are never listed. */
+  floors?: { id: string; name: string }[];
 }
 
 // Plan 83 — one row of the remote-player window's initiative panel.

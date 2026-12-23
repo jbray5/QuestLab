@@ -32,6 +32,7 @@ from db.repos.table_state_repo import TableStateRepo
 from domain.enums import CreatureSize
 from domain.table_state import (
     InitiativeEntry,
+    TableFloor,
     TableMap,
     TableProjection,
     TableState,
@@ -546,6 +547,96 @@ def move_acting_token(db: DBSession, session_id: uuid.UUID, x: float, y: float) 
     return place_pc_token(db, session_id, pc_id, x, y)
 
 
+def _walkable_floors(db: DBSession, battle_map: object) -> list[TableFloor]:
+    """The floors of a map's board that are not hidden, in order (Plan 149).
+
+    A hidden floor is left out entirely, so nothing a player's screen is sent
+    says that it exists.
+
+    Args:
+        db: Active database session.
+        battle_map: The floor that is showing.
+
+    Returns:
+        The floors the party can go to, the showing one included. Empty for a
+        map without floors.
+    """
+    return [
+        TableFloor(id=f.id, name=f.floor_name or f.name or "")
+        for f in battle_map_service.floors_of(db, battle_map)
+        if not f.floor_hidden
+    ]
+
+
+def party_to_floor(db: DBSession, session_id: uuid.UUID, floor_id: uuid.UUID) -> dict:
+    """Take the party to another floor of the board that is showing (Plan 149).
+
+    The whole table goes: the floor becomes the map every screen shows, and
+    every character's token that stood on the old floor stands at the new
+    floor's landing. Everyone else's tokens stay where they were. Only a floor
+    the DM has not hidden can be reached, and only between fights: during a
+    fight the map is the DM's to change.
+
+    The caller has already decided who is asking.
+
+    Args:
+        db: Active database session.
+        session_id: UUID of the session.
+        floor_id: The floor to go to.
+
+    Returns:
+        ``{"floor_id", "moved"}``: the floor now showing and how many tokens went.
+
+    Raises:
+        LookupError: If the session does not exist.
+        PermissionError: If a fight is running.
+        ValueError: If no map is showing, or the floor is not one the party can reach.
+    """
+    if SessionRepo.get_by_id(db, session_id) is None:
+        raise LookupError("No such table.")
+    if fight_running(db, session_id):
+        raise PermissionError("The DM changes floors during a fight.")
+    state = TableStateRepo.get_by_session(db, session_id)
+    shown = (
+        BattleMapRepo.get_by_id(db, state.active_map_id)
+        if state is not None and state.active_map_id
+        else None
+    )
+    if state is None or shown is None:
+        raise ValueError("There is no map on the table.")
+    # One answer for "hidden", "another board's" and "no such floor", so a
+    # refusal never confirms that a hidden floor exists.
+    target = next((f for f in battle_map_service.floors_of(db, shown) if f.id == floor_id), None)
+    if target is None or target.floor_hidden:
+        raise ValueError("That floor can't be reached from here.")
+    if target.id == shown.id:
+        return {"floor_id": str(target.id), "moved": 0}
+
+    landing = (target.scene or {}).get("landing") if isinstance(target.scene, dict) else None
+    u, v = (landing[0], landing[1]) if isinstance(landing, (list, tuple)) else (0.5, 0.5)
+    step = float(target.grid_size or 70)
+    tokens = [dict(t) for t in (state.tokens or [])]
+    moved = 0
+    for t in tokens:
+        here = t.get("floor") in (None, str(shown.id))
+        if t.get("kind") != "pc" or not here:
+            # Whoever isn't walking with the party keeps the floor they are on.
+            if t.get("floor") is None:
+                t["floor"] = str(shown.id)
+            continue
+        # The party arrives together, a square apart, round the landing.
+        col, row = moved % 3 - 1, moved // 3
+        t["x"] = min(max(u * target.width + col * step, 0.0), float(target.width))
+        t["y"] = min(max(v * target.height + row * step, 0.0), float(target.height))
+        t["floor"] = str(target.id)
+        moved += 1
+    state.tokens = tokens
+    state.active_map_id = target.id
+    TableStateRepo.save(db, state)
+    publish_table_updated(session_id)
+    return {"floor_id": str(target.id), "moved": moved}
+
+
 def _class_name(pc: object | None) -> str | None:
     """A character's class as plain text ("Fighter"), or None without one."""
     cls = getattr(pc, "character_class", None) if pc is not None else None
@@ -623,6 +714,7 @@ def get_projection(db: DBSession, session_id: uuid.UUID) -> TableProjection:
                     video_url=getattr(battle_map, "video_url", None),
                     grid_drawn=bool(battle_map.grid_drawn),
                     scene=battle_map.scene or None,
+                    floors=_walkable_floors(db, battle_map),
                 )
                 revealed_ids = set(state.revealed_region_ids or [])
                 for region in battle_map.regions or []:

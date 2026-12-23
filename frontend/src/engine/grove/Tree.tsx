@@ -181,7 +181,12 @@ function Limbs({ map }: { map: MapDef }) {
     return parts.length ? mergeGeometries(parts) : null;
   }, [map]);
   const mat = useMemo(
-    () => moss(new THREE.MeshStandardMaterial({ map: bark.map, normalMap: bark.normalMap, roughnessMap: bark.roughnessMap, normalScale: new THREE.Vector2(1.5, 1.5), roughness: 1, color: "#9d9387" }), 0.62, "#34421a"),
+    () =>
+      // What lies on the ground always stands; a bough overhead steps out of the camera's way.
+      seeThrough(moss(new THREE.MeshStandardMaterial({ map: bark.map, normalMap: bark.normalMap, roughnessMap: bark.roughnessMap, normalScale: new THREE.Vector2(1.5, 1.5), roughness: 1, color: "#9d9387" }), 0.62, "#34421a"), {
+        above: 4.6,
+        size: 4,
+      }),
     [bark],
   );
   useEffect(() => () => geo?.dispose(), [geo]);

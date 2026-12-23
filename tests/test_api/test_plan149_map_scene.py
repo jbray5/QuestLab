@@ -95,6 +95,53 @@ class TestShape:
         assert "light" not in stored  # "day" is the default
         assert stored["trunks"][0]["gap_at"] == 0
 
+    def test_a_map_inside_one_great_tree_is_accepted(self):
+        """The wall round the edge, floors grown from it or hung, how each is furnished."""
+        inside = {
+            "hollow": {"h": 20, "windows": 8},
+            "decks": [
+                {
+                    "pts": [[0.1, 0.1], [0.3, 0.1], [0.3, 0.3]],
+                    "h": 2,
+                    "grown": True,
+                    "dress": "tavern",
+                },
+                {"pts": [[0.6, 0.6], [0.8, 0.6], [0.8, 0.8]], "h": 3, "hang": 9, "dress": "hall"},
+            ],
+            "canopy": {"curtain": 0.6},
+            "landing": [0.5, 0.7],
+        }
+        stored = MapScene.model_validate(inside).stored()
+        assert stored["hollow"] == {"h": 20.0, "windows": 8}
+        assert stored["decks"][0]["grown"] is True and stored["decks"][0]["dress"] == "tavern"
+        assert stored["decks"][1]["hang"] == 9.0
+        assert stored["canopy"] == {"curtain": 0.6}
+        assert stored["landing"] == [0.5, 0.7]
+
+    def test_a_hall_in_the_heart_of_the_map_is_accepted(self):
+        """A roofed room held up off the ground, with doorways and a bridge you walk through."""
+        hall = {
+            "hollow": {
+                "at": [0.5, 0.5],
+                "rx": 4.3,
+                "rz": 5,
+                "h": 3.4,
+                "up": 2.4,
+                "thick": 0.9,
+                "doors": [{"u": 0.3, "v": 0.5, "w": 1.7, "h": 2.3}],
+                "roof": True,
+                "boards": True,
+                "dress": "hall",
+            },
+            "spans": [
+                {"kind": "bridge", "pts": [[0.3, 0.5], [0.2, 0.5]], "h0": 2.4, "cover": True}
+            ],
+        }
+        stored = MapScene.model_validate(hall).stored()
+        assert stored["hollow"]["up"] == 2.4 and stored["hollow"]["roof"] is True
+        assert stored["hollow"]["doors"] == [{"u": 0.3, "v": 0.5, "w": 1.7, "h": 2.3}]
+        assert stored["spans"][0]["cover"] is True
+
     def test_an_empty_scene_stores_as_nothing(self):
         assert MapScene.model_validate({}).stored() == {}
 
@@ -111,6 +158,13 @@ class TestShape:
             {"canopy": {"strands": 1_000_000}},
             {"lamps": [{"u": 0.5, "v": 0.5, "note": "a secret"}]},  # unknown keys are refused
             {"secret_door": [0.5, 0.5]},
+            {"decks": [{"pts": [[0.1, 0.1], [0.2, 0.2], [0.3, 0.2]], "h": 1, "dress": "vault"}]},
+            {"hollow": {"h": 400}},
+            {"hollow": {"h": 18, "up": 90}},
+            {"hollow": {"h": 18, "doors": [{"u": 0.5, "v": 0.5, "leads_to": "x"}]}},
+            {"hollow": {"h": 18, "what_is_under_it": "x"}},
+            {"canopy": {"curtain": 3}},
+            {"landing": [0.5, 7]},
             {"views": {"<script>": {"at": [0.5, 0.5], "eye": [0, 5, 5]}}},
             {"view": {"at": [0.5, 0.5], "eye": [0, -3, 5]}},
         ],

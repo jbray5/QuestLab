@@ -1,4 +1,5 @@
-import type { Canopy, Deck, Lamp, Limb, MapDef, Span, Trunk } from "./maps";
+import type { Canopy, Deck, Dress, Lamp, Limb, MapDef, Span, Trunk } from "./maps";
+import { DRESSES } from "./maps";
 
 /**
  * Scene data that arrives with a battle map (Plan 149).
@@ -73,6 +74,7 @@ export type ScenePatch = Partial<
     | "trunks"
     | "lamps"
     | "canopy"
+    | "hollow"
     | "look"
     | "eye"
     | "looks"
@@ -105,12 +107,18 @@ export function readScene(raw: unknown): ScenePatch | null {
   out.decks = list<Deck>(raw.decks, 40, (d) => {
     const pts = outline(d.pts, 3, 64);
     const h = num(d.h, 0.01, 12);
-    return pts && h !== null ? { pts, h, posts: d.posts !== false } : null;
+    if (!pts || h === null) return null;
+    const deck: Deck = { pts, h, posts: d.posts !== false };
+    if (d.grown === true) deck.grown = true;
+    const hang = num(d.hang, 0.01, 40);
+    if (hang !== null && hang > h) deck.hang = hang;
+    if ((DRESSES as readonly unknown[]).includes(d.dress)) deck.dress = d.dress as Dress;
+    return deck;
   });
   out.spans = list<Span>(raw.spans, 40, (s) => {
     const pts = outline(s.pts, 2, 32);
     if (!pts || (s.kind !== "ladder" && s.kind !== "stairs" && s.kind !== "bridge")) return null;
-    return { kind: s.kind, pts, w: num(s.w, 0.2, 6) ?? 1, h0: num(s.h0, 0, 12) ?? 0, h1: num(s.h1, 0, 12) ?? 0, arch: num(s.arch, 0, 6) ?? 0 };
+    return { kind: s.kind, pts, w: num(s.w, 0.2, 6) ?? 1, h0: num(s.h0, 0, 12) ?? 0, h1: num(s.h1, 0, 12) ?? 0, arch: num(s.arch, 0, 6) ?? 0, cover: s.cover === true };
   });
   out.limbs = list<Limb>(raw.limbs, 80, (l) => {
     if (!Array.isArray(l.pts)) return null;
@@ -159,9 +167,31 @@ export function readScene(raw: unknown): ScenePatch | null {
       open,
       strands: Math.round(num(c.strands, 0, 4000) ?? 0),
       strandLen: num(c.strand_len, 0.5, 20) ?? 4,
+      curtain: num(c.curtain, 0, 1) ?? 0,
       shafts: Math.round(num(c.shafts, 0, 12) ?? 0),
       falling: Math.round(num(c.falling, 0, 400) ?? 0),
       leaf: colour(c.leaf),
+    };
+  }
+  if (isObj(raw.hollow)) {
+    const h = raw.hollow;
+    const doors = list(h.doors, 12, (d) => {
+      const at = uv([d.u, d.v]);
+      return at ? { u: at[0], v: at[1], w: num(d.w, 0.6, 6) ?? 1.6, h: num(d.h, 1, 8) ?? 2.2 } : null;
+    });
+    out.hollow = {
+      at: uv(h.at) ?? undefined,
+      rx: num(h.rx, 2, 60) ?? undefined,
+      rz: num(h.rz, 2, 60) ?? undefined,
+      h: num(h.h, 1.5, 40) ?? 18,
+      up: num(h.up, 0, 20) ?? 0,
+      thick: num(h.thick, 0, 3) ?? 0,
+      corners: num(h.corners, 2, 8) ?? 3.6,
+      windows: Math.round(num(h.windows, 0, 24) ?? 0),
+      doors,
+      roof: h.roof === true,
+      boards: h.boards === true,
+      dress: (DRESSES as readonly unknown[]).includes(h.dress) ? (h.dress as Dress) : undefined,
     };
   }
   const home = view(raw.view);

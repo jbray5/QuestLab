@@ -1,7 +1,7 @@
 import * as THREE from "three";
 
-import type { MapDef } from "../maps";
-import { toWorld } from "../maps";
+import type { Deck, MapDef, Span, WallPlan } from "../maps";
+import { spanHeight, toWorld } from "../maps";
 import { noise2 } from "./shader";
 
 /**
@@ -107,19 +107,23 @@ export function outlineCentre(map: MapDef, pts: [number, number][]): [number, nu
   return [x / pts.length, z / pts.length];
 }
 
-/** Merge geometries that share the same attributes into one (positions, normals, uvs; indexed). */
+/** Merge geometries into one (positions, normals, uvs; indexed). Vertex colours come along when any part has them. */
 export function mergeGeometries(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   const pos: number[] = [];
   const nor: number[] = [];
   const uv: number[] = [];
+  const col: number[] = [];
   const idx: number[] = [];
+  const tinted = parts.some((p) => p.attributes.color);
   let base = 0;
   for (const part of parts) {
     const g = part.index ? part : part.toNonIndexed();
     const p = g.attributes.position as THREE.BufferAttribute;
     const n = g.attributes.normal as THREE.BufferAttribute;
     const t = g.attributes.uv as THREE.BufferAttribute | undefined;
+    const c = g.attributes.color as THREE.BufferAttribute | undefined;
     for (let i = 0; i < p.count; i++) {
+      if (tinted) col.push(c ? c.getX(i) : 1, c ? c.getY(i) : 1, c ? c.getZ(i) : 1);
       pos.push(p.getX(i), p.getY(i), p.getZ(i));
       nor.push(n.getX(i), n.getY(i), n.getZ(i));
       uv.push(t ? t.getX(i) : 0, t ? t.getY(i) : 0);
@@ -132,6 +136,7 @@ export function mergeGeometries(parts: THREE.BufferGeometry[]): THREE.BufferGeom
   out.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   out.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
   out.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  if (tinted) out.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
   out.setIndex(idx);
   return out;
 }
@@ -139,4 +144,80 @@ export function mergeGeometries(parts: THREE.BufferGeometry[]): THREE.BufferGeom
 /** Which way the sun is, from the middle of the map: a raking light from the lower right of the picture, halfway up the sky. */
 export function sunFrom(map: MapDef): THREE.Vector3 {
   return new THREE.Vector3(map.w * 0.5, map.w * 0.66, map.h * 0.34).normalize();
+}
+
+/** The point of the wall's plan at an angle round it. */
+export function wallPoint(p: WallPlan, angle: number): [number, number] {
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  return [p.ox + p.a * Math.sign(c) * Math.pow(Math.abs(c), 2 / p.n), p.oz + p.b * Math.sign(s) * Math.pow(Math.abs(s), 2 / p.n)];
+}
+
+/** Where the line from the middle through a point meets the wall. */
+export function wallToward(p: WallPlan, x: number, z: number): [number, number] {
+  const dx = x - p.ox;
+  const dz = z - p.oz;
+  const k = Math.pow(Math.pow(Math.abs(dx / p.a), p.n) + Math.pow(Math.abs(dz / p.b), p.n), -1 / p.n);
+  return Number.isFinite(k) ? [p.ox + dx * k, p.oz + dz * k] : [p.ox + p.a, p.oz];
+}
+
+export type { WallPlan } from "../maps";
+export { insideWall, wallPlan } from "../maps";
+
+/** A point along a span, at its height. */
+export function spanPoint(map: MapDef, s: Span, t: number): THREE.Vector3 {
+  const pts = s.pts.map(([u, v]) => toWorld(map, u, v));
+  let total = 0;
+  for (let i = 1; i < pts.length; i++) total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+  let want = t * total;
+  for (let i = 1; i < pts.length; i++) {
+    const len = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    if (want <= len || i === pts.length - 1) {
+      const k = len > 1e-6 ? Math.min(1, want / len) : 0;
+      return new THREE.Vector3(pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * k, spanHeight(s, t), pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * k);
+    }
+    want -= len;
+  }
+  return new THREE.Vector3(pts[0][0], s.h0, pts[0][1]);
+}
+
+
+/** The bridge that lands on a floor, if one does. */
+function landsOn(map: MapDef, cx: number, cz: number, far: number): Span | null {
+  let best: Span | null = null;
+  let near = Infinity;
+  for (const s of map.spans ?? []) {
+    if (s.kind !== "bridge") continue;
+    const [u, v] = s.pts[s.pts.length - 1];
+    const [x, z] = toWorld(map, u, v);
+    const d = Math.hypot(x - cx, z - cz);
+    if (d < far + 0.9 && d < near) {
+      best = s;
+      near = d;
+    }
+  }
+  return best;
+}
+
+/**
+ * Which way the bough under a floor runs: from where its bridge lands (or,
+ * with no bridge, from the wall) on through the floor's middle.
+ */
+export function boughHeading(map: MapDef, deck: Deck, wall: WallPlan, far: number): { span: Span | null; from: THREE.Vector3; ux: number; uz: number } {
+  const [cx, cz] = outlineCentre(map, deck.pts);
+  const span = landsOn(map, cx, cz, far);
+  let from: THREE.Vector3;
+  if (span) from = spanPoint(map, span, 1);
+  else {
+    const [wx, wz] = wallToward(wall, cx, cz);
+    from = new THREE.Vector3(wx, deck.h, wz);
+  }
+  const l = Math.hypot(cx - from.x, cz - from.z) || 1;
+  return { span, from, ux: (cx - from.x) / l, uz: (cz - from.z) / l };
+}
+
+/** How far a floor's furthest corner is from its middle. */
+export function outlineRadius(map: MapDef, pts: [number, number][]): number {
+  const [cx, cz] = outlineCentre(map, pts);
+  return Math.max(...pts.map(([u, v]) => Math.hypot(toWorld(map, u, v)[0] - cx, toWorld(map, u, v)[1] - cz)));
 }

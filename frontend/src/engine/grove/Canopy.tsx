@@ -6,7 +6,7 @@ import * as THREE from "three";
 import type { Canopy, MapDef } from "../maps";
 import { insideOutline, toWorld } from "../maps";
 import { useQuality } from "../quality";
-import { sunFrom } from "./geom";
+import { boughHeading, insideWall, outlineCentre, outlineRadius, sunFrom, wallPlan, wallPoint } from "./geom";
 import { shaftTexture, singleLeafTexture, sprayTexture, strandTexture } from "./leafArt";
 import { grove, patch, rnd, seeThrough, translucent, wind } from "./shader";
 
@@ -27,7 +27,7 @@ function leafMaterial(map: THREE.Texture, tint: string, along: string, reach: nu
   const m = new THREE.MeshStandardMaterial({ map, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.74, metalness: 0, color: tint });
   translucent(m, 0.42);
   wind(m, along, reach, speed);
-  seeThrough(m, { near: 6 });
+  seeThrough(m, { near: 6, size: 1.7 });
   return m;
 }
 
@@ -94,6 +94,25 @@ function Leaves({ map, canopy, sheet }: { map: MapDef; canopy: Canopy; sheet: TH
       sprayMats[i % 2].push(dummy.matrix.clone());
     }
 
+    // Where a bough that carries a floor comes to its end, it is in leaf.
+    const trunk = map.hollow?.thick ? wallPlan(map) : null;
+    if (trunk) {
+      (map.decks ?? []).forEach((d, di) => {
+        if (!d.grown || d.h <= 1) return;
+        const [cx, cz] = outlineCentre(map, d.pts);
+        const far = outlineRadius(map, d.pts);
+        const { ux, uz } = boughHeading(map, d, trunk, far);
+        for (let k = 0; k < 9; k++) {
+          const s = 1.5 + rnd(di * 11 + k, 61) * 1.3;
+          dummy.position.set(cx + ux * (far + 1.05) + (rnd(di * 11 + k, 62) - 0.5) * 1.5, d.h + 1.2 + rnd(di * 11 + k, 63) * 1.2, cz + uz * (far + 1.05) + (rnd(di * 11 + k, 64) - 0.5) * 1.5);
+          dummy.rotation.set(-Math.PI / 2 + (rnd(di * 11 + k, 65) - 0.5) * 1.9, rnd(di * 11 + k, 66) * Math.PI * 2, (rnd(di * 11 + k, 67) - 0.5) * 0.9);
+          dummy.scale.set(s, s, s);
+          dummy.updateMatrix();
+          sprayMats[k % 2].push(dummy.matrix.clone());
+        }
+      });
+    }
+
     // A strand: a long card hung by its top, in two crossed leaves.
     const strandGeo = new THREE.PlaneGeometry(1, 1, 1, 10);
     strandGeo.translate(0, -0.5, 0);
@@ -120,6 +139,49 @@ function Leaves({ map, canopy, sheet }: { map: MapDef; canopy: Canopy; sheet: TH
         dummy.scale.set(wide, len, wide);
         dummy.updateMatrix();
         strandMats[i % 2].push(dummy.matrix.clone());
+      }
+    }
+
+    if (canopy.curtain > 0) {
+      // One hanging wall round the whole place, tier under tier from the leaves toward the
+      // ground: under a great weeping tree you stand inside it, and the world is beyond the fronds.
+      // Inside a great tree that fills the map they hang down its wall instead.
+      const wall = map.hollow && !map.hollow.at ? wallPlan(map) : null;
+      const rx = wall ? wall.a : map.w * 0.5 + 1.4;
+      const rz = wall ? wall.b : map.h * 0.5 + 1.4;
+      const round = Math.PI * (3 * (rx + rz) - Math.sqrt((3 * rx + rz) * (rx + 3 * rz)));
+      const top = canopy.h + 2;
+      const foot = top - top * canopy.curtain;
+      const tier = canopy.strandLen * 0.72;
+      const tiers = Math.max(1, Math.ceil((top - foot) / tier));
+      const per = Math.round(round * (fast ? 0.8 : 1.5));
+      for (let t = 0; t < tiers; t++) {
+        for (let j = 0; j < per; j++) {
+          const i = 5000 + t * per + j;
+          const a = ((j + rnd(i, 71)) / per) * Math.PI * 2;
+          const push = (rnd(i, 72) - 0.5) * 2.6 + t * 0.3;
+          let x = Math.cos(a) * (rx + push);
+          let z = Math.sin(a) * (rz + push);
+          if (wall) {
+            const [wx, wz] = wallPoint(wall, a);
+            const d = Math.hypot(wx - wall.ox, wz - wall.oz) || 1;
+            const inn = 1.5 + rnd(i, 72) * 1.6 + (top - t * tier) * 0.055;
+            x = wx - ((wx - wall.ox) / d) * inn;
+            z = wz - ((wz - wall.oz) / d) * inn;
+          }
+          const y = top - t * tier - rnd(i, 73) * 1.4;
+          const len = Math.min(canopy.strandLen * (0.85 + 0.5 * rnd(i, 74)), y - foot + 0.6);
+          if (len < 1) continue;
+          const wide = 1.0 + 0.8 * rnd(i, 75);
+          const yaw = rnd(i, 76) * Math.PI;
+          for (let leaf = 0; leaf < 2; leaf++) {
+            dummy.position.set(x, y, z);
+            dummy.rotation.set(0, yaw + (leaf * Math.PI) / 2, 0);
+            dummy.scale.set(wide, len, wide);
+            dummy.updateMatrix();
+            strandMats[i % 2].push(dummy.matrix.clone());
+          }
+        }
       }
     }
 
@@ -179,9 +241,12 @@ function Shafts({ map, canopy }: { map: MapDef; canopy: Canopy }) {
     const mats: THREE.Matrix4[] = [];
     const dummy = new THREE.Object3D();
     const turn = new THREE.Quaternion();
+    const roofed = map.hollow?.roof ? wallPlan(map) : null;
     for (let i = 0; i < canopy.shafts; i++) {
       const x = (rnd(i, 51) - 0.5) * map.w * 0.9;
       const z = (rnd(i, 52) - 0.5) * map.h * 0.9;
+      // None comes down through a roof.
+      if (roofed && insideWall(roofed, x, z, 2.5)) continue;
       if ((map.trunks ?? []).some((t) => Math.hypot(x - toWorld(map, t.u, t.v)[0], z - toWorld(map, t.u, t.v)[1]) < t.r * 2.2)) continue;
       const wide = 1.3 + rnd(i, 53) * 2.4;
       for (let leaf = 0; leaf < 2; leaf++) {

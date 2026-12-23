@@ -17,7 +17,7 @@ import { RimLight } from "./RimLight";
 import { preloadFigure } from "./figureModel";
 import { buildFog } from "./fogOfWar";
 import { Ping, TitleCard } from "./Fx";
-import { toWorld } from "./maps";
+import { groundAt, toWorld } from "./maps";
 import { type HitFx, Party } from "./Party";
 import { FpsProbe } from "./FpsProbe";
 import { Post } from "./Post";
@@ -106,6 +106,17 @@ const CSS = `
   padding: 8px 16px 8px 8px; border-radius: 14px; border: 1px solid #d6af36; background: rgba(12,10,18,0.78);
   backdrop-filter: blur(6px); pointer-events: none; transition: opacity 200ms; }
 .et-turn-card.hidden { opacity: 0; }
+.et-floors { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); z-index: 3; display: flex; flex-direction: column; gap: 6px;
+  padding: 10px; border-radius: 14px; border: 1px solid rgba(255,255,255,0.14); background: rgba(12,10,18,0.72); backdrop-filter: blur(6px);
+  font: 13px system-ui, sans-serif; color: #cfcfd8; max-width: 230px; transition: opacity 200ms; }
+.et-floors.hidden { opacity: 0; pointer-events: none; }
+.et-floors small { font: 600 11px system-ui, sans-serif; letter-spacing: 0.12em; text-transform: uppercase; color: #b9b0a0; }
+.et-floors button { font: inherit; text-align: left; padding: 7px 11px; border-radius: 9px; cursor: pointer;
+  border: 1px solid #3a3a46; background: rgba(20,16,30,0.8); color: #cfcfd8; }
+.et-floors button:disabled { cursor: default; opacity: 0.5; }
+.et-floors button.here { border-color: #d6af36; background: rgba(214,175,54,0.16); color: #f0e6c8; opacity: 1; }
+.et-floors button.armed { border-color: #f0e6c8; color: #f0e6c8; }
+.et-floors em { font-style: normal; font-size: 11px; color: #b9b0a0; }
 .et-turn-card img, .et-turn-card .et-turn-initial { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; object-position: top;
   border: 2px solid #d6af36; background: #1b1722; display: grid; place-items: center; font: 700 30px var(--font-story); }
 .et-turn-card div { display: flex; flex-direction: column; line-height: 1.15; }
@@ -430,6 +441,26 @@ export default function EngineTable() {
       setFocus((f) => ({ at: p.clone(), nonce: (f?.nonce ?? 0) + 1 }));
     }
   }, [moveTo]);
+  // Plan 149 — the floors the party can walk to. One click arms a floor, a second goes: the
+  // whole table follows, so it is never one stray click away.
+  const [armedFloor, setArmedFloor] = useState<string | null>(null);
+  useEffect(() => {
+    if (!armedFloor) return;
+    const t = window.setTimeout(() => setArmedFloor(null), 5000);
+    return () => window.clearTimeout(t);
+  }, [armedFloor]);
+  const goToFloor = useCallback(
+    (floorId: string) => {
+      if (!sessionId) return;
+      setArmedFloor(null);
+      setMoving(false);
+      const sent = playKey ? tableApi.leadToFloor(playKey, sessionId, floorId) : tableApi.goToFloor(sessionId, floorId);
+      sent
+        .then(() => refetchRef.current())
+        .catch((e: unknown) => setMoveNote(e instanceof Error && e.message ? e.message : "That floor can't be reached right now."));
+    },
+    [sessionId, playKey],
+  );
   // M: take hold of the figure, or let go.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -469,8 +500,10 @@ export default function EngineTable() {
     if (!map) return { look: new THREE.Vector3(), eye: [0, 5, 5] as [number, number, number] };
     // ?look=<name> opens on one of the map's named views instead of its home view.
     const named = map.looks?.[new URLSearchParams(window.location.search).get("look") ?? ""];
-    const [lx, lz] = toWorld(map, ...(named?.at ?? map.look));
-    const look = new THREE.Vector3(lx, 0.6, lz);
+    const at = named?.at ?? map.look;
+    const [lx, lz] = toWorld(map, ...at);
+    // What it looks at is the floor there, however high that floor stands.
+    const look = new THREE.Vector3(lx, groundAt(map, at[0], at[1]) + 0.6, lz);
     const off = named?.eye ?? map.eye;
     const eye: [number, number, number] = [look.x + off[0], look.y + off[1], look.z + off[2]];
     return { look, eye };
@@ -547,6 +580,27 @@ export default function EngineTable() {
           Flat map
         </a>
       </div>
+      {(data.map?.floors?.length ?? 0) > 1 && (
+        <nav className={hud || peek ? "et-floors" : "et-floors hidden"} aria-label="Floors">
+          <small>Floors</small>
+          {[...(data.map?.floors ?? [])].reverse().map((f) => {
+            const here = f.id === data.map?.id;
+            const armed = armedFloor === f.id;
+            return (
+              <button
+                key={f.id}
+                className={here ? "here" : armed ? "armed" : ""}
+                disabled={here || data.combat_running}
+                onClick={() => (armed ? goToFloor(f.id) : setArmedFloor(f.id))}
+                title={here ? "The table is here" : data.combat_running ? "The DM changes floors during a fight" : "The whole table goes together"}
+              >
+                {armed ? `Go to ${f.name || "this floor"}? Everyone follows.` : f.name || "Floor"}
+              </button>
+            );
+          })}
+          {data.combat_running && <em>Floors wait for the fight to end.</em>}
+        </nav>
+      )}
       {data.combat_running && activeName && (
         <div className={hud || peek ? "et-turn-card" : "et-turn-card hidden"} style={{ borderColor: turnTint }} aria-label={`${activeName}'s turn`}>
           {activeToken?.image_url ? (

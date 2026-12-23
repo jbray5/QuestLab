@@ -4,6 +4,8 @@ import * as THREE from "three";
 
 import type { MapDef } from "../maps";
 import { CanopyLeaves } from "./Canopy";
+import { Dressing } from "./Dressing";
+import { GreatWall } from "./Hollow";
 import { ForestFloor } from "./ForestFloor";
 import { Lamps, Optional } from "./Lamps";
 import { useGroundPlan } from "./plan";
@@ -68,7 +70,9 @@ export function Grove({
       {/* On the picture the wood still stands round it: the picture is a clearing, not a card on a table. */}
       {(built || map.surface === "built") && <Ground map={map} around={!built} onClick={onClick} />}
       <Timber map={map} painted={!built} onClick={onClick} />
+      <Dressing map={map} />
       <Trees map={map} />
+      {map.hollow && <GreatWall map={map} hollow={map.hollow} onClick={onClick} />}
       {map.canopy && <CanopyLeaves map={map} canopy={map.canopy} />}
       {!!map.lamps?.length && <Lamps map={map} />}
     </>

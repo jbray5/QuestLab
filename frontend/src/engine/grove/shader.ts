@@ -15,7 +15,7 @@ type Shader = Parameters<THREE.Material["onBeforeCompile"]>[0];
 export const grove = {
   time: { value: 0 },
   day: { value: 1 },
-  /** x, y: the hole's inner and outer radius as a fraction of the half-screen; z: view distance to what the camera looks at; w: on. */
+  /** x, y: the inner and outer radius of the window as a fraction of the half-screen; z: view distance to what the camera looks at; w: on. */
   see: { value: new THREE.Vector4(0.72, 0.96, 10, 1) },
   res: { value: new THREE.Vector2(1, 1) },
 };
@@ -62,6 +62,8 @@ export interface SeeOptions {
   near?: number;
   /** Shrink (or grow) the window: 1 is the shared size. */
   size?: number;
+  /** Cut cleanly instead of fading: a wall opened like a model's, not a haze of dots. */
+  crisp?: boolean;
 }
 
 /**
@@ -72,7 +74,8 @@ export function seeThrough<T extends THREE.Material>(mat: T, opts: SeeOptions = 
   const above = opts.above;
   const near = opts.near ?? 0;
   const size = opts.size ?? 1;
-  return patch(mat, `see:${above ?? "-"}:${near}:${size}`, (shader) => {
+  const crisp = !!opts.crisp;
+  return patch(mat, `see:${above ?? "-"}:${near}:${size}:${crisp}`, (shader) => {
     shader.uniforms.uSee = grove.see;
     shader.uniforms.uSeeRes = grove.res;
     if (above !== undefined) withWorld(shader);
@@ -82,12 +85,11 @@ export function seeThrough<T extends THREE.Material>(mat: T, opts: SeeOptions = 
   // a soft-edged window through it, dithered, so the table is never hidden
   // behind its own scenery. The frame's edges keep theirs.
   vec2 seeP = (gl_FragCoord.xy / uSeeRes) * 2.0 - 1.0;
-  float seeNear = smoothstep(uSee.z - 0.6, uSee.z - 2.6, vViewPosition.z);
-  float seeHole = (1.0 - smoothstep(uSee.x * ${size.toFixed(3)}, uSee.y * ${size.toFixed(3)}, length(seeP))) * seeNear * uSee.w;
-  ${above !== undefined ? `seeHole *= smoothstep(${above.toFixed(3)}, ${(above + 2.5).toFixed(3)}, vGroveW.y);` : ""}
-  ${near > 0 ? `seeHole = max(seeHole, 1.0 - smoothstep(${(near * 0.45).toFixed(3)}, ${near.toFixed(3)}, vViewPosition.z));` : ""}
-  float seeDither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-  if (seeHole > seeDither) discard;
+  float seeNear = smoothstep(uSee.z - ${crisp ? "1.4" : "0.6"}, uSee.z - ${crisp ? "1.8" : "2.6"}, vViewPosition.z);
+  float seeOpen = (1.0 - smoothstep(uSee.x * ${size.toFixed(3)}, uSee.y * ${size.toFixed(3)}, length(seeP))) * seeNear * uSee.w;
+  ${above !== undefined ? `seeOpen *= smoothstep(${above.toFixed(3)}, ${(above + (crisp ? 0.3 : 2.5)).toFixed(3)}, vGroveW.y);` : ""}
+  ${near > 0 ? `seeOpen = max(seeOpen, 1.0 - smoothstep(${(near * 0.45).toFixed(3)}, ${near.toFixed(3)}, vViewPosition.z));` : ""}
+  ${crisp ? "if (seeOpen > 0.5) discard;" : "float seeDither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));\n  if (seeOpen > seeDither) discard;"}
 }
 `;
     shader.fragmentShader = shader.fragmentShader
@@ -171,6 +173,19 @@ export function translucent<T extends THREE.Material>(mat: T, amount = 0.32): T 
     shader.fragmentShader = shader.fragmentShader
       .replace("void main() {", "uniform float uDay;\nvoid main() {")
       .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * ${amount.toFixed(3)} * uDay;`);
+  });
+}
+
+/**
+ * Indoors: only `keep` of the sky's light reaches this. What is left to see it
+ * by is the room's own lamps.
+ */
+export function shade<T extends THREE.Material>(mat: T, keep = 0.3): T {
+  return patch(mat, `shade:${keep}`, (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <lights_fragment_end>",
+      `#include <lights_fragment_end>\n  reflectedLight.indirectDiffuse *= ${keep.toFixed(3)};\n  reflectedLight.indirectSpecular *= ${keep.toFixed(3)};`,
+    );
   });
 }
 

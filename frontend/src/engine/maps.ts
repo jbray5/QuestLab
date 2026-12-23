@@ -87,7 +87,17 @@ export interface Deck {
   h: number;
   /** Timber posts under the corners. */
   posts?: boolean;
+  /** Grown out of the tree: living wood under it, back into the great wall or down to the floor. */
+  grown?: boolean;
+  /** Hung instead: ropes from its edge up to this height. */
+  hang?: number;
+  /** What the floor is furnished as. */
+  dress?: Dress;
 }
+
+/** The ways a raised floor can be furnished (Plan 149). */
+export const DRESSES = ["tavern", "armoury", "larder", "kitchen", "hall", "common", "garden"] as const;
+export type Dress = (typeof DRESSES)[number];
 
 /** A way between heights (Plan 149): its centre line, its width, and the height at each end. */
 export interface Span {
@@ -99,6 +109,8 @@ export interface Span {
   h1: number;
   /** A bridge: how far its middle rises above the line between its ends. */
   arch: number;
+  /** A bridge arched over with living wood: walked through, not along. */
+  cover?: boolean;
 }
 
 /**
@@ -137,6 +149,33 @@ export interface Lamp {
   hang: boolean;
 }
 
+/**
+ * The inside of one great tree (Plan 149): a wall of living wood and the room
+ * it holds. With no middle given the wall runs round the edge of the map;
+ * given one it is a hall in the heart of the map, with doorways out.
+ */
+export interface Hollow {
+  at?: [number, number];
+  /** Half-widths of the room, in world units. */
+  rx?: number;
+  rz?: number;
+  /** How high the wall stands, and how thick it is where it is cut. */
+  h: number;
+  /** How far above the ground its floor stands. */
+  up: number;
+  thick: number;
+  /** How square its plan is: 2 is an ellipse, higher fills the corners. */
+  corners: number;
+  /** Openings that let the daylight in. */
+  windows: number;
+  doors: { u: number; v: number; w: number; h: number }[];
+  /** The sun does not reach the room, and its lamps burn all day. */
+  roof: boolean;
+  /** A floor of boards inside. */
+  boards: boolean;
+  dress?: Dress;
+}
+
 /** Leaves overhead, and what hangs and falls from them (Plan 149). */
 export interface Canopy {
   h: number;
@@ -145,6 +184,8 @@ export interface Canopy {
   open: [number, number, number][];
   strands: number;
   strandLen: number;
+  /** The strands round the edge hang as one curtain, this far of the way to the ground (0 to 1). */
+  curtain: number;
   shafts: number;
   falling: number;
   leaf?: string;
@@ -228,6 +269,7 @@ export interface MapDef {
   trunks?: Trunk[];
   lamps?: Lamp[];
   canopy?: Canopy;
+  hollow?: Hollow;
   /** The part of the picture that is map, [u0, v0, u1, v1]; outside it the picture fades into ground. */
   edge?: [number, number, number, number];
   groundTint?: string;
@@ -294,6 +336,11 @@ export function spanHeight(s: Span, t: number): number {
  */
 export function groundAt(m: MapDef, u: number, v: number): number {
   let y = 0;
+  if (m.hollow?.up) {
+    const wall = wallPlan(m);
+    const [x, z] = toWorld(m, u, v);
+    if (wall && insideWall(wall, x, z)) y = m.hollow.up;
+  }
   for (const p of m.platforms ?? []) {
     if (u >= p.u0 && u <= p.u1 && v >= p.v0 && v <= p.v1 && p.h > y) y = p.h;
   }
@@ -310,6 +357,28 @@ export function groundAt(m: MapDef, u: number, v: number): number {
     }
   }
   return y;
+}
+
+/** The plan of the great wall a map stands inside (Plan 149): a rounded box about the part of the picture that is map. */
+export interface WallPlan {
+  ox: number;
+  oz: number;
+  a: number;
+  b: number;
+  n: number;
+}
+
+export function wallPlan(map: MapDef): WallPlan | null {
+  const hollow = map.hollow;
+  if (!hollow) return null;
+  const [u0, v0, u1, v1] = map.edge ?? [0, 0, 1, 1];
+  const [ox, oz] = hollow.at ? toWorld(map, hollow.at[0], hollow.at[1]) : toWorld(map, (u0 + u1) / 2, (v0 + v1) / 2);
+  return { ox, oz, a: hollow.rx ?? ((u1 - u0) / 2) * map.w + 0.7, b: hollow.rz ?? ((v1 - v0) / 2) * map.h + 0.7, n: hollow.corners };
+}
+
+/** Is a world point inside the wall's plan? `grow` widens (or, negative, narrows) the plan first. */
+export function insideWall(p: WallPlan, x: number, z: number, grow = 0): boolean {
+  return Math.pow(Math.abs((x - p.ox) / (p.a + grow)), p.n) + Math.pow(Math.abs((z - p.oz) / (p.b + grow)), p.n) < 1;
 }
 
 /** Picture coords → world (x, z). The picture is centred on the origin; +z is down it. */

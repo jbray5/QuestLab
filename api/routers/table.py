@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from api.deps import DB, CurrentUser
 from domain.table_state import (
+    FloorChange,
     TableProjection,
     TableStateRead,
     TableStateUpdate,
@@ -155,6 +156,31 @@ def move_on_turn(session_id: uuid.UUID, body: TurnTokenMove, db: DB) -> dict:
     """
     try:
         return table_service.move_acting_token(db, session_id, body.x, body.y)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
+
+
+@router.post("/table/{session_id}/floor")
+def go_to_floor(session_id: uuid.UUID, body: FloorChange, db: DB) -> dict:
+    """Take the party to another floor, from the shared table screen (Plan 149).
+
+    Capability URL, no auth. It reaches only floors the DM has not hidden, on
+    the board that is showing, and only between fights.
+
+    Args:
+        session_id: UUID of the session (the capability secret).
+        body: The floor to go to.
+        db: Database session.
+
+    Returns:
+        ``{"floor_id", "moved"}``.
+    """
+    try:
+        return table_service.party_to_floor(db, session_id, body.floor_id)
     except LookupError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
     except PermissionError as exc:

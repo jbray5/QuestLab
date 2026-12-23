@@ -22,6 +22,7 @@ Frac = Annotated[float, Field(ge=0.0, le=1.0)]
 UV = tuple[Frac, Frac]
 Colour = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
 Weather = Literal["fireflies", "embers", "dust", "rain", "snow"]
+Dress = Literal["tavern", "armoury", "larder", "kitchen", "hall", "common", "garden"]
 
 
 class _Part(BaseModel):
@@ -37,6 +38,13 @@ class SceneDeck(_Part):
     h: float = Field(gt=0.0, le=12.0)
     # Timber posts under the corners. Off for a floor something else holds up.
     posts: bool = True
+    # Grown out of the tree instead: living wood under it, running back into the great wall
+    # when the map has one, or down to the floor when it has none.
+    grown: bool = False
+    # Hung instead: ropes from its edge up to this height, in squares.
+    hang: Optional[float] = Field(default=None, gt=0.0, le=40.0)
+    # What the floor is furnished as. Left out, it stands bare.
+    dress: Optional[Dress] = None
 
 
 class SceneSpan(_Part):
@@ -52,6 +60,8 @@ class SceneSpan(_Part):
     h1: Optional[float] = Field(default=None, ge=0.0, le=12.0)
     # A bridge only: how far its middle rises above the straight line between its ends.
     arch: float = Field(default=0.0, ge=0.0, le=6.0)
+    # A bridge only: arched over with living wood, so it is walked through, not along.
+    cover: bool = False
 
 
 class SceneLimb(_Part):
@@ -109,10 +119,51 @@ class SceneCanopy(_Part):
     # Hanging strands round the edge: how many, and how long in squares.
     strands: int = Field(default=0, ge=0, le=4000)
     strand_len: float = Field(default=4.0, ge=0.5, le=20.0)
+    # The strands round the edge hang as one curtain, this far of the way to the ground (0 to 1).
+    curtain: float = Field(default=0.0, ge=0.0, le=1.0)
     # Shafts of light through the gaps, and leaves drifting down.
     shafts: int = Field(default=0, ge=0, le=12)
     falling: int = Field(default=0, ge=0, le=400)
     leaf: Optional[Colour] = None
+
+
+class SceneDoor(_Part):
+    """A doorway through the great wall, at the point of the wall nearest ``u, v``."""
+
+    u: Frac
+    v: Frac
+    # Width and height in squares.
+    w: float = Field(default=1.6, ge=0.6, le=6.0)
+    h: float = Field(default=2.2, ge=1.0, le=8.0)
+
+
+class SceneHollow(_Part):
+    """The inside of one great tree: a wall of living wood, and the room it holds.
+
+    Left to itself the wall runs round the edge of the map, and the whole map is the room.
+    Given a middle and a size it is a hall in the heart of the map, with doorways out to
+    whatever the tree carries round it.
+    """
+
+    # The middle of the room, and its half-widths in squares. Left out, it fills the map.
+    at: Optional[UV] = None
+    rx: Optional[float] = Field(default=None, ge=2.0, le=60.0)
+    rz: Optional[float] = Field(default=None, ge=2.0, le=60.0)
+    # How high the wall stands, in squares, and how thick it is where it is cut.
+    h: float = Field(default=18.0, ge=1.5, le=40.0)
+    # How far above the ground its floor stands, in squares: a room up in the tree.
+    up: float = Field(default=0.0, ge=0.0, le=20.0)
+    thick: float = Field(default=0.0, ge=0.0, le=3.0)
+    # How square its plan is: 2 is an ellipse, higher fills the corners.
+    corners: float = Field(default=3.6, ge=2.0, le=8.0)
+    # Openings in the wall that let the daylight in.
+    windows: int = Field(default=0, ge=0, le=24)
+    doors: list[SceneDoor] = Field(default_factory=list, max_length=12)
+    # Roofed: the sun does not reach the room, and its lamps burn all day.
+    roof: bool = False
+    # A floor of boards inside, and what the room is furnished as.
+    boards: bool = False
+    dress: Optional[Dress] = None
 
 
 class SceneView(_Part):
@@ -156,10 +207,13 @@ class MapScene(_Part):
     trunks: list[SceneTrunk] = Field(default_factory=list, max_length=8)
     lamps: list[SceneLamp] = Field(default_factory=list, max_length=24)
     canopy: Optional[SceneCanopy] = None
+    hollow: Optional[SceneHollow] = None
     view: Optional[SceneView] = None
     views: dict[str, SceneView] = Field(default_factory=dict)
     # The camera comes down through the leaves when the map first opens.
     arrive: bool = False
+    # Where the party stands when it walks in from another floor. The middle, left out.
+    landing: Optional[UV] = None
 
     @field_validator("views")
     @classmethod

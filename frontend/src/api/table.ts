@@ -58,6 +58,12 @@ export const tableApi = {
   /** Plan 83 — a player moves their own token, by their link's key. */
   moveMine: (playKey: string, sessionId: string, x: number, y: number) =>
     api.post<{ id: string; x: number; y: number }>(`/play/${playKey}/table/move`, { session_id: sessionId, x, y }),
+  /** Plan 149 — the party walks to another floor, asked for at the shared screen. Never during a fight. */
+  goToFloor: (sessionId: string, floorId: string) =>
+    api.post<{ floor_id: string; moved: number }>(`/table/${sessionId}/floor`, { floor_id: floorId }),
+  /** Plan 149 — a player leads the party to another floor, by their link's key. */
+  leadToFloor: (playKey: string, sessionId: string, floorId: string) =>
+    api.post<{ floor_id: string; moved: number }>(`/play/${playKey}/table/floor`, { session_id: sessionId, floor_id: floorId }),
   ping: (sessionId: string, x: number, y: number, kind?: string, amount?: number) =>
     api.post<void>(`/sessions/${sessionId}/table/ping`, {
       x,

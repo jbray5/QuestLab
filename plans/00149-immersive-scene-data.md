@@ -34,6 +34,9 @@ The bar Justin set for the look: not a cartoon and not a plain 3D tabletop. Tale
 - [x] 3D table: "Move <name>" (M), then click the ground; `?pc=<key>` makes it a player's own window
 - [x] Tests: 20 for scene data, 8 for the turn rule
 - [x] Docs: immersive guide, data dictionary, SECURITY, ARCHITECTURE
+- [x] Second pass: a map that is the inside of one tree. `hollow` (a roofed hall in the trunk, raised with `up`, cut open toward the camera, dark and lamp-lit), floors `grown` on boughs, hollow-branch bridges (`cover`), furnished rooms (`dress`), a curtain of fronds (`canopy.curtain`)
+- [x] Floor walking: `TableMap.floors`, `table_service.party_to_floor`, `POST /play/{key}/table/floor`, `POST /table/{session_id}/floor`, the Floors list on the 3D table; 8 tests
+- [ ] Floors list on the flat (2D) player map
 - [ ] Full gate (below)
 - [ ] Justin's review of the look, the platform heights and the two questions in Known limits
 - [ ] Arrival camera move (the scene field exists; the move is not built)
@@ -61,6 +64,10 @@ The bar Justin set for the look: not a cartoon and not a plain 3D tabletop. Tale
 | 2026-12-23 | Darkness dial on these maps | Dim the sun; move the day on | Move the day on | Dimming gives a grey afternoon. Gold, dusk and moonlight with the lanterns coming up is the look that was asked for |
 | 2026-12-23 | Moving outside a fight | Refuse; allow | Allow a player their own figure | "On their turn only" has no meaning without turns. Flagged for Justin |
 | 2026-12-23 | The shared screen | Needs a player key; the table link moves whoever is up | The table link, narrowly | Justin asked for moving "from the shared computer". The link can move only the character whose turn it is, only in a running fight, clamped to the picture. It cannot move a foe, anyone between fights, or anyone off turn |
+| 2026-12-23 | A map that is one tree | Platforms round a trunk; a wall round the map's edge; a hall inside the trunk with rooms on its boughs | The hall inside the trunk | The first two still read as a tree standing in the middle of something else. A room you look into, cut open, with boughs leaving through its doorways, reads as being inside it |
+| 2026-12-23 | Seeing into a roofed room | A real roof that fades; no roof | No drawn roof: an unseen one that only casts shadow, and the near wall cut to a rim | The table has to be visible from any angle. The room is still dark, because the sun and most of the sky's light are kept out of it |
+| 2026-12-23 | Who changes floors | DM only; any player, alone; any player, and the party follows | The party follows | One map is on the table for everyone, so a floor change is a change for everyone. Refused during a fight, and never to a hidden floor |
+| 2026-12-23 | Indoor lights | A light per candle; one per room | One fire's light per room, plus its lamps | Every point light is paid for by every lit surface; the hall went from 45 to 55 fps |
 | 2026-12-23 | Merge tonight | Merge; leave for review | Leave | Justin is asleep and this changes what a table link can do |
 
 ---
