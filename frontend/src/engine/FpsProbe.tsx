@@ -25,9 +25,7 @@ export function FpsProbe({
   span?: number;
   threshold?: number;
 }) {
-  const arriving = useProgress((s) => s.active);
   const building = useWarming().busy;
-  const loading = arriving || building;
   const quiet = useRef(0);
   const counted = useRef(0);
   const frames = useRef(0);
@@ -35,7 +33,8 @@ export function FpsProbe({
   useFrame((_, dt) => {
     if (done.current) return;
     const ms = dt * 1000;
-    if (loading) {
+    // Read each frame, not subscribed to: the loaders report from inside other components' renders.
+    if (building || useProgress.getState().active) {
       // Something is still arriving: start again once it has all landed.
       quiet.current = 0;
       counted.current = 0;

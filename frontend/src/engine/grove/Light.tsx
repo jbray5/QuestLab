@@ -6,6 +6,7 @@ import type { MapDef } from "../maps";
 import { useQuality } from "../quality";
 import { groveLight } from "./daylight";
 import { sunFrom } from "./geom";
+import { twins } from "./shader";
 
 /**
  * The light of a place under trees (Plan 149), from noon to night on the DM's
@@ -45,10 +46,16 @@ function Sky({ horizon, zenith, glow, sun }: { horizon: THREE.Color; zenith: THR
   uniforms.uZenith.value.copy(zenith);
   uniforms.uGlow.value.copy(glow);
   uniforms.uSun.value.copy(sun);
+  // On the WebGPU renderer (Plan 151) the dome is a node material reading the same four values.
+  const node = useMemo(() => twins.sky?.({ horizon: uniforms.uHorizon.value, zenith: uniforms.uZenith.value, glow: uniforms.uGlow.value, sun: uniforms.uSun.value }) ?? null, [uniforms]);
   return (
     <mesh scale={230} renderOrder={-10} frustumCulled={false}>
       <sphereGeometry args={[1, 32, 16]} />
-      <shaderMaterial vertexShader={SKY_VERT} fragmentShader={SKY_FRAG} uniforms={uniforms} side={THREE.BackSide} depthWrite={false} fog={false} toneMapped={false} />
+      {node ? (
+        <primitive object={node} attach="material" />
+      ) : (
+        <shaderMaterial vertexShader={SKY_VERT} fragmentShader={SKY_FRAG} uniforms={uniforms} side={THREE.BackSide} depthWrite={false} fog={false} toneMapped={false} />
+      )}
     </mesh>
   );
 }

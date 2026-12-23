@@ -2,6 +2,8 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import * as THREE from "three";
 
+import { twins } from "./grove/shader";
+
 /**
  * A flame (Plan 113, the Wednesday push): a card that always faces the camera
  * about its own upright axis, drawn by a shader — layered noise scrolling up
@@ -60,6 +62,8 @@ export function Flame({ height = 0.42, width = 0.26, color = "#ff9a3c", seed = 0
   const camera = useThree((s) => s.camera);
   const material = useMemo(
     () =>
+      // On the WebGPU renderer (Plan 151) the same fire is a node material that keeps its own time.
+      twins.flame?.(color, seed) ??
       new THREE.ShaderMaterial({
         vertexShader: VERT,
         fragmentShader: FRAG,
@@ -77,7 +81,7 @@ export function Flame({ height = 0.42, width = 0.26, color = "#ff9a3c", seed = 0
   useFrame(({ clock }) => {
     const m = mesh.current;
     if (!m) return;
-    material.uniforms.uTime.value = clock.elapsedTime + seed;
+    if (material instanceof THREE.ShaderMaterial) material.uniforms.uTime.value = clock.elapsedTime + seed;
     // Face the camera about the upright axis only, so the fire never lies down.
     const dx = camera.position.x - m.getWorldPosition(_p).x;
     const dz = camera.position.z - _p.z;

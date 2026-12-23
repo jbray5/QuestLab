@@ -4,7 +4,7 @@ import * as THREE from "three";
 import type { MapDef } from "../maps";
 import { usePbr } from "../materials";
 import type { GroundPlan } from "./plan";
-import { patch } from "./shader";
+import { patch, twins } from "./shader";
 
 /**
  * The ground of a built outdoor scene (Plan 149).
@@ -50,6 +50,7 @@ export function ForestFloor({ map, plan, sunk = false, onClick }: { map: MapDef;
       color: map.groundTint ?? "#c9cfb4",
     });
     const size = new THREE.Vector2(map.w, map.h);
+    twins.ground?.(m, { mask, size, soil });
     return patch(m, "ground", (shader) => {
       shader.uniforms.uMask = { value: mask };
       shader.uniforms.uSize = { value: size };

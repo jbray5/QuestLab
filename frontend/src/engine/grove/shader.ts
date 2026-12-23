@@ -20,8 +20,47 @@ export const grove = {
   res: { value: new THREE.Vector2(1, 1) },
 };
 
+/**
+ * Each patch's twin for the WebGPU renderer (Plan 151), which ignores edited shader text and wants
+ * nodes. Empty until `gpu/nodes.ts` is loaded, which only the WebGPU table does: on WebGL these stay
+ * unset and cost nothing.
+ */
+export const twins: {
+  /** Set once the twins are in: from then on a patch is its twin alone, and the shader text is left be. */
+  on?: boolean;
+  see?: (mat: THREE.Material, opts: SeeOptions) => void;
+  moss?: (mat: THREE.Material, amount: number, tint: string) => void;
+  upLit?: (mat: THREE.Material) => void;
+  wind?: (mat: THREE.Material, free: Free, reach: number, speed: number) => void;
+  translucent?: (mat: THREE.Material, amount: number) => void;
+  shade?: (mat: THREE.Material, keep: number) => void;
+  /** Leaves let most of the sun past: only `share` of a card's shadow lands. */
+  thinShadow?: (mat: THREE.Material, share: number) => void;
+  /** The forest floor: grass yielding to earth where the mask says. */
+  ground?: (mat: THREE.MeshStandardMaterial, g: { mask: THREE.Texture; size: THREE.Vector2; soil: { map: THREE.Texture; normalMap: THREE.Texture; roughnessMap: THREE.Texture } }) => void;
+  /** A leaf falling from `top`, turning as it falls. */
+  fall?: (mat: THREE.Material, top: number) => void;
+  /** The two that were shader text from end to end come back as complete materials. */
+  sky?: (u: { horizon: THREE.Color; zenith: THREE.Color; glow: THREE.Color; sun: THREE.Vector3 }) => THREE.Material;
+  flame?: (colour: string, seed: number) => THREE.Material;
+} = {};
+
+/**
+ * How free of its fixing a vertex of a wind-blown card is (0 held, 1 free): the `top` of a spray,
+ * the foot of a strand that `hang`s, the tip of a grass `blade`, the head of a `stem`.
+ */
+export type Free = "top" | "hang" | "blade" | "stem";
+const FREE: Record<Free, string> = {
+  top: "uv.y",
+  hang: "pow(1.0 - uv.y, 1.6)",
+  blade: "uv.y * uv.y",
+  stem: "clamp(position.y * 2.2, 0.0, 1.0)",
+};
+
 /** Add a patch to a material's shader. `key` names it for the program cache. */
 export function patch<T extends THREE.Material>(mat: T, key: string, fn: (shader: Shader) => void): T {
+  // The WebGPU renderer never runs these, and keys every material on all it carries, each frame.
+  if (twins.on) return mat;
   const before = mat.onBeforeCompile;
   const beforeKey = mat.customProgramCacheKey;
   mat.onBeforeCompile = (shader, renderer) => {
@@ -75,6 +114,7 @@ export function seeThrough<T extends THREE.Material>(mat: T, opts: SeeOptions = 
   const near = opts.near ?? 0;
   const size = opts.size ?? 1;
   const crisp = !!opts.crisp;
+  twins.see?.(mat, opts);
   return patch(mat, `see:${above ?? "-"}:${near}:${size}:${crisp}`, (shader) => {
     shader.uniforms.uSee = grove.see;
     shader.uniforms.uSeeRes = grove.res;
@@ -104,6 +144,7 @@ export function seeThrough<T extends THREE.Material>(mat: T, opts: SeeOptions = 
  */
 export function moss<T extends THREE.Material>(mat: T, amount = 0.7, tint = "#3d5216"): T {
   const c = new THREE.Color(tint);
+  twins.moss?.(mat, amount, tint);
   return patch(mat, `moss:${amount}:${tint}`, (shader) => {
     withWorld(shader);
     shader.fragmentShader = shader.fragmentShader.replace(
@@ -127,6 +168,7 @@ export function moss<T extends THREE.Material>(mat: T, amount = 0.7, tint = "#3d
  * its faces take the light from above, so a tuft is never half dark.
  */
 export function upLit<T extends THREE.Material>(mat: T): T {
+  twins.upLit?.(mat);
   return patch(mat, "uplit", (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\n  normal = normalize(vNormal);");
   });
@@ -134,9 +176,11 @@ export function upLit<T extends THREE.Material>(mat: T): T {
 
 /**
  * Wind on an instanced card: each instance sways on its own beat, more at the
- * free end. `along` is the GLSL for how free a vertex is (0 held, 1 free).
+ * free end. `free` says how free a vertex is.
  */
-export function wind<T extends THREE.Material>(mat: T, along: string, reach: number, speed = 1): T {
+export function wind<T extends THREE.Material>(mat: T, free: Free, reach: number, speed = 1): T {
+  const along = FREE[free];
+  twins.wind?.(mat, free, reach, speed);
   return patch(mat, `wind:${along}:${reach}:${speed}`, (shader) => {
     shader.uniforms.uTime = grove.time;
     shader.vertexShader = shader.vertexShader
@@ -168,6 +212,7 @@ export function wind<T extends THREE.Material>(mat: T, along: string, reach: num
  * back in by day and gone by night.
  */
 export function translucent<T extends THREE.Material>(mat: T, amount = 0.32): T {
+  twins.translucent?.(mat, amount);
   return patch(mat, `leaf:${amount}`, (shader) => {
     shader.uniforms.uDay = grove.day;
     shader.fragmentShader = shader.fragmentShader
@@ -181,6 +226,7 @@ export function translucent<T extends THREE.Material>(mat: T, amount = 0.32): T 
  * by is the room's own lamps.
  */
 export function shade<T extends THREE.Material>(mat: T, keep = 0.3): T {
+  twins.shade?.(mat, keep);
   return patch(mat, `shade:${keep}`, (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <lights_fragment_end>",
