@@ -195,6 +195,33 @@ export function rnd(i: number, salt: number): number {
   return x - Math.floor(x);
 }
 
+/**
+ * `noise2` for one seed, for a caller that asks a whole texture's worth: the same numbers, with
+ * each corner of the lattice worked out once instead of once per pixel that touches it.
+ * `reachX` and `reachZ` are how far from zero it will be asked; beyond that it still answers,
+ * at the old cost.
+ */
+export function noiseOver(seed: number, reachX: number, reachZ: number): (x: number, z: number) => number {
+  const ox = Math.ceil(Math.abs(reachX)) + 2;
+  const oz = Math.ceil(Math.abs(reachZ)) + 2;
+  const w = ox * 2 + 1;
+  const corners = new Float64Array(w * (oz * 2 + 1));
+  for (let b = -oz; b <= oz; b++) for (let a = -ox; a <= ox; a++) corners[(b + oz) * w + a + ox] = rnd(a * 157 + b * 311 + seed * 17, 3 + seed);
+  return (x, z) => {
+    const xi = Math.floor(x);
+    const zi = Math.floor(z);
+    if (xi < -ox || xi >= ox || zi < -oz || zi >= oz) return noise2(x, z, seed);
+    const fx = x - xi;
+    const fz = z - zi;
+    const sx = fx * fx * (3 - 2 * fx);
+    const sz = fz * fz * (3 - 2 * fz);
+    const at = (zi + oz) * w + xi + ox;
+    const top = corners[at] + (corners[at + 1] - corners[at]) * sx;
+    const bot = corners[at + w] + (corners[at + w + 1] - corners[at + w]) * sx;
+    return top + (bot - top) * sz;
+  };
+}
+
 /** Smooth value noise over the plane, in [0, 1). */
 export function noise2(x: number, z: number, seed = 0): number {
   const xi = Math.floor(x);

@@ -25,6 +25,26 @@ function typing(): boolean {
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || !!el?.isContentEditable;
 }
 
+/**
+ * The table moves to another map on the same canvas: the camera takes that map's own view.
+ *
+ * The canvas is kept from floor to floor so what the graphics card already holds (the party's
+ * figures, the shaders) is not thrown away and built again; only the view has to start over.
+ */
+export function CameraHome({ id, home }: { id: string; home: { eye: [number, number, number]; look: THREE.Vector3 } }) {
+  const camera = useThree((s) => s.camera);
+  const controls = useThree((s) => s.controls) as { target: THREE.Vector3; update: () => void } | null;
+  const seen = useRef(id);
+  useEffect(() => {
+    if (id === seen.current || !controls) return;
+    seen.current = id;
+    camera.position.set(home.eye[0], home.eye[1], home.eye[2]);
+    controls.target.copy(home.look);
+    controls.update();
+  }, [id, home, camera, controls]);
+  return null;
+}
+
 export function CameraKeys({ home, homeNonce }: { home: { eye: [number, number, number]; look: THREE.Vector3 }; homeNonce: number }) {
   const camera = useThree((s) => s.camera);
   const controls = useThree((s) => s.controls) as { target: THREE.Vector3; update: () => void } | null;

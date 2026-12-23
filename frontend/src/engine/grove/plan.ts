@@ -3,7 +3,7 @@ import * as THREE from "three";
 
 import type { MapDef } from "../maps";
 import { wallPlan, wallPoint } from "./geom";
-import { noise2 } from "./shader";
+import { noiseOver } from "./shader";
 
 /**
  * The ground plan of a built outdoor scene (Plan 149): where the earth is bare
@@ -78,13 +78,15 @@ function buildPlan(map: MapDef, plan: Uint8ClampedArray | null, mw: number, mh: 
   const shade = new Float32Array(mw * mh);
   const leaf = new Float32Array(mw * mh);
   const [e0, f0, e1, f1] = map.edge ?? [0, 0, 1, 1];
+  const over = (seed: number, f: number) => noiseOver(seed, (map.w / 2) * f, (map.h / 2) * f);
+  const [n1, n2, n5, n6] = [over(1, 0.55), over(2, 1.7), over(5, 0.16), over(6, 0.5)];
   for (let y = 0; y < mh; y++) {
     for (let x = 0; x < mw; x++) {
       const u = x / mw;
       const v = y / mh;
       const wx = (u - 0.5) * map.w;
       const wz = (v - 0.5) * map.h;
-      const patchy = noise2(wx * 0.55, wz * 0.55, 1) * 0.6 + noise2(wx * 1.7, wz * 1.7, 2) * 0.4;
+      const patchy = n1(wx * 0.55, wz * 0.55) * 0.6 + n2(wx * 1.7, wz * 1.7) * 0.4;
       let open = 0.32;
       if (plan) {
         const o = (y * mw + x) * 4;
@@ -145,7 +147,7 @@ function buildPlan(map: MapDef, plan: Uint8ClampedArray | null, mw: number, mh: 
       const wx = (x / mw - 0.5) * map.w;
       const wz = (y / mh - 0.5) * map.h;
       data[o] = Math.round(Math.min(1, earth[i]) * 255);
-      data[o + 1] = Math.round((noise2(wx * 0.16, wz * 0.16, 5) * 0.65 + noise2(wx * 0.5, wz * 0.5, 6) * 0.35) * 255);
+      data[o + 1] = Math.round((n5(wx * 0.16, wz * 0.16) * 0.65 + n6(wx * 0.5, wz * 0.5) * 0.35) * 255);
       data[o + 2] = Math.round(Math.min(1, shade[i]) * 255);
       data[o + 3] = 255;
     }
@@ -185,6 +187,20 @@ function readPlan(url: string, mw: number, mh: number): Promise<Uint8ClampedArra
   });
 }
 
+// A plan is worked out once for a map and a picture. A scene that is still waiting on its files is
+// rendered again each time one lands, and would otherwise work the same plan out every time.
+const PLANS = new WeakMap<MapDef, { data: Uint8ClampedArray | null; plan: GroundPlan }[]>();
+
+function planFor(map: MapDef, data: Uint8ClampedArray | null, mw: number, mh: number): GroundPlan {
+  const made = PLANS.get(map) ?? [];
+  const hit = made.find((m) => m.data === data);
+  if (hit) return hit.plan;
+  const plan = buildPlan(map, data, mw, mh);
+  made.push({ data, plan });
+  PLANS.set(map, made);
+  return plan;
+}
+
 /** Read the map's picture into a ground plan. Until it loads, and if it cannot be read, the plan is noise alone. */
 export function useGroundPlan(map: MapDef): GroundPlan {
   const mw = MASK;
@@ -205,7 +221,7 @@ export function useGroundPlan(map: MapDef): GroundPlan {
       live = false;
     };
   }, [map.url, mw, mh]);
-  const built = useMemo(() => buildPlan(map, plan && plan.url === map.url ? plan.data : null, mw, mh), [map, plan, mw, mh]);
+  const built = useMemo(() => planFor(map, plan && plan.url === map.url ? plan.data : null, mw, mh), [map, plan, mw, mh]);
   useEffect(() => () => built.mask.dispose(), [built]);
   return built;
 }
