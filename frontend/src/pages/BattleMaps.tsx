@@ -9,6 +9,8 @@ import { tableApi } from "../api/table";
 import type { BattleMap, FogRegion } from "../api/types";
 import { useIsCompact } from "../hooks/useIsCompact";
 import ObsidianLink, { ObsidianNoteInput } from "../components/dm/ObsidianLink";
+import { MapDmPicturePanel, MapFloorsPanel } from "../components/table/MapBoardPanels";
+import { boardIdOf, floorLabel, floorsOf, isOtherFloor, libraryMaps } from "../lib/floors";
 import {
   acrossRange,
   edgeProfiles,
@@ -34,6 +36,11 @@ import {
  * for detail, so a tall chase strip (25 × 75) is never cropped to a landscape
  * box. The grid is "N squares across" (stored as pixels per square, as before),
  * and the import guess asks rather than picking a size it isn't sure of.
+ *
+ * Plan 148 — a map can have floors (each a picture of its own, listed once in
+ * the library under its first floor), a DM-only picture the players' screens
+ * are never sent, and a "the grid is already drawn" switch for scanned and
+ * hand-drawn maps whose own lines no overlay could sit on.
  */
 
 type Tool = "move" | "rect" | "poly";
@@ -135,6 +142,24 @@ function useViewportHeight(): number {
   );
 }
 
+/**
+ * Plan 73 — one-time map-rights notice (personal-use packs are fine; never
+ * other people's files). False when the DM backs out.
+ */
+function mapRightsOk(): boolean {
+  try {
+    if (localStorage.getItem("ql-map-rights-ok")) return true;
+    const ok = window.confirm(
+      "Upload only maps you have the right to use at your own table: your own work, map packs you bought or back (personal-use), or free maps under their terms. Uploads stay private to your account. OK to continue?",
+    );
+    if (ok) localStorage.setItem("ql-map-rights-ok", "1");
+    return ok;
+  } catch {
+    /* storage blocked — ask every time */
+    return window.confirm("Upload only maps you have the right to use at your own table. OK to continue?");
+  }
+}
+
 export default function BattleMaps() {
   const { campaignId } = useParams<{ campaignId: string }>();
   const qc = useQueryClient();
@@ -160,6 +185,7 @@ export default function BattleMaps() {
       height: number;
       grid_size?: number;
       video_url?: string | null;
+      board_id?: string;
     }) => tableApi.createMap(campaignId as string, payload),
     onSuccess: (m) => {
       void qc.invalidateQueries({ queryKey: ["battle-maps", campaignId] });
@@ -168,27 +194,44 @@ export default function BattleMaps() {
   });
 
   const deleteMut = useMutation({
-    mutationFn: (mapId: string) => tableApi.deleteMap(mapId),
-    onSuccess: () => {
+    mutationFn: (gone: BattleMap) => tableApi.deleteMap(gone.id),
+    onSuccess: (_done, gone) => {
       void qc.invalidateQueries({ queryKey: ["battle-maps", campaignId] });
-      setSelectedId(null);
+      // Deleting a floor lands back on its board, not out in the library.
+      setSelectedId(gone.board_id ?? null);
     },
   });
 
+  /** Plan 148 — a picture becomes another floor of the board `of` belongs to. */
+  async function addFloor(of: BattleMap, file: File) {
+    if (!mapRightsOk()) return;
+    setUploadError("");
+    setUploading(true);
+    try {
+      const [{ w, h, profiles }, url] = await Promise.all([readImage(file), tableApi.uploadMap(file)]);
+      const guess = guessGrid(w, h, profiles);
+      await createMut.mutateAsync({
+        name: file.name.replace(/\.[^.]+$/, "").replace(/[-_]/g, " "),
+        image_url: url,
+        width: w,
+        height: h,
+        board_id: boardIdOf(of),
+        ...(guess ? { grid_size: guess.gridPx } : {}),
+      });
+      toast.push(
+        guess ? "Floor added. Check that its grid lines up." : "Floor added. Set how many squares across it is.",
+        "success",
+      );
+    } catch (e) {
+      setUploadError((e as Error).message);
+    } finally {
+      setUploading(false);
+    }
+  }
+
   async function handleFiles(files: FileList | null) {
     if (!files || files.length === 0) return;
-    // Plan 73 — one-time map-rights notice (personal-use packs are fine; never other people's files).
-    try {
-      if (!localStorage.getItem("ql-map-rights-ok")) {
-        const ok = window.confirm(
-          "Upload only maps you have the right to use at your own table: your own work, map packs you bought or back (personal-use), or free maps under their terms. Uploads stay private to your account. OK to continue?",
-        );
-        if (!ok) return;
-        localStorage.setItem("ql-map-rights-ok", "1");
-      }
-    } catch {
-      /* storage blocked — ask every time */
-    }
+    if (!mapRightsOk()) return;
     setUploadError("");
     setUploading(true);
     // Plan 133 — say what the grid guess did, so a wrong size is never silent.
@@ -306,8 +349,13 @@ export default function BattleMaps() {
         <MapEditor
           key={selected.id}
           map={selected}
+          maps={maps}
+          campaignId={campaignId as string}
+          busy={uploading}
+          onOpen={setSelectedId}
+          onAddFloor={(file) => void addFloor(selected, file)}
           onBack={() => setSelectedId(null)}
-          onDelete={() => deleteMut.mutate(selected.id)}
+          onDelete={() => deleteMut.mutate(selected)}
           onSaved={() => {
             void qc.invalidateQueries({ queryKey: ["battle-maps", campaignId] });
             toast.push("Map saved", "success");
@@ -356,11 +404,13 @@ function MapGrid({
         gap: "1rem",
       }}
     >
-      {maps.map((m) => {
+      {libraryMaps(maps).map((m) => {
         // Plan 133 — a tall strip or a long corridor shows whole on its card, not a middle slice.
         const aspect = m.width / m.height;
         const strip = aspect < 1 || aspect > 2.4;
         const areas = m.regions.length;
+        // Plan 148 — a board is one card, however many floors it has.
+        const floorCount = floorsOf(maps, m).length;
         return (
           <button
             key={m.id}
@@ -395,6 +445,7 @@ function MapGrid({
                   "Squares not set yet"
                 )}
                 {areas ? ` · ${areas} fog area${areas > 1 ? "s" : ""}` : ""}
+                {floorCount > 1 ? ` · ${floorCount} floors` : ""}
               </div>
             </div>
           </button>
@@ -406,11 +457,24 @@ function MapGrid({
 
 function MapEditor({
   map,
+  maps,
+  campaignId,
+  busy,
+  onOpen,
+  onAddFloor,
   onBack,
   onDelete,
   onSaved,
 }: {
   map: BattleMap;
+  /** Every map of the campaign, for this map's floors. */
+  maps: BattleMap[];
+  campaignId: string;
+  /** An upload is running. */
+  busy: boolean;
+  /** Open another map (a floor of this board) in the editor. */
+  onOpen: (mapId: string) => void;
+  onAddFloor: (file: File) => void;
   onBack: () => void;
   onDelete: () => void;
   onSaved: () => void;
@@ -431,6 +495,12 @@ function MapEditor({
   const initialAcross = map.grid_size ? String(squaresOf(W, H, map.grid_size).across) : "";
   const [acrossText, setAcrossText] = useState(initialAcross);
   const [showGrid, setShowGrid] = useState(true);
+  // Plan 148 — the art has its own grid; the name this floor goes by; whose picture the editor draws.
+  const [gridDrawn, setGridDrawn] = useState(!!map.grid_drawn);
+  const [floorName, setFloorName] = useState(map.floor_name ?? "");
+  const [viewDm, setViewDm] = useState(false);
+  const board = maps.find((m) => m.id === boardIdOf(map)) ?? map;
+  const pictureUrl = viewDm && map.dm_image_url ? map.dm_image_url : map.image_url;
   // A zoom factor over "whole map", or "width": fill the frame's width, re-fit as it resizes.
   const [zoomSetting, setZoomSetting] = useState<number | "width">(1);
   const [dmNote, setDmNote] = useState<string | null>(map.dm_note ?? null);
@@ -510,6 +580,8 @@ function MapEditor({
         grid_size: gridPx,
         regions,
         dm_note: dmNote,
+        grid_drawn: gridDrawn,
+        floor_name: floorName.trim() || null,
       }),
     onSuccess: onSaved,
   });
@@ -691,6 +763,20 @@ function MapEditor({
           Show the grid on the map
         </label>
       )}
+      {gridPx && (
+        <>
+          <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, fontSize: "0.8125rem", color: "var(--text2)" }}>
+            <input type="checkbox" checked={gridDrawn} onChange={(e) => setGridDrawn(e.target.checked)} />
+            The grid is already drawn on this picture
+          </label>
+          {gridDrawn && (
+            <p style={{ fontSize: "0.8125rem", color: "var(--muted)", margin: "0.3rem 0 0" }}>
+              At the table no lines are drawn over it. Set the squares so one of ours is about the
+              size of one of the picture&rsquo;s: that is how big a token stands.
+            </p>
+          )}
+        </>
+      )}
     </div>
   );
 
@@ -709,6 +795,11 @@ function MapEditor({
           <button className="btn btn-ghost" onClick={onBack}>
             <ArrowLeft size={16} /> All maps
           </button>
+          {isOtherFloor(map) && (
+            <button className="btn btn-ghost" onClick={() => onOpen(board.id)} title="Open this board's first floor">
+              {board.name}
+            </button>
+          )}
           <span style={{ width: 1, height: 24, background: "var(--border)", margin: "0 0.15rem" }} />
           <button
             className="btn btn-secondary"
@@ -841,7 +932,7 @@ function MapEditor({
               onPointerCancel={onCancel}
               onDoubleClick={() => tool === "poly" && finishPoly()}
             >
-              <image href={map.image_url} x={0} y={0} width={W} height={H} />
+              <image href={pictureUrl} x={0} y={0} width={W} height={H} />
               {gridPath && (
                 // Thin enough to check alignment without hiding the art, even at whole-map size.
                 <g pointerEvents="none" fill="none">
@@ -916,6 +1007,17 @@ function MapEditor({
           />
         </label>
         {!compact && gridBlock}
+        <MapFloorsPanel
+          campaignId={campaignId}
+          map={map}
+          maps={maps}
+          floorName={floorName}
+          onFloorName={setFloorName}
+          onOpen={onOpen}
+          onAddFloor={onAddFloor}
+          busy={busy}
+        />
+        <MapDmPicturePanel campaignId={campaignId} map={map} viewing={viewDm} onViewing={setViewDm} />
         {/* Plan 93 — DM-only: this location's page in the vault. Saved with the map.
             Plan 128 — a small "Link an Obsidian note" button until a DM uses it (Marco). */}
         <div style={ASIDE_LABEL}>
@@ -982,9 +1084,11 @@ function MapEditor({
             label={`More for ${map.name}`}
             items={[
               {
-                label: "Delete map…",
+                label: isOtherFloor(map) ? "Delete this floor…" : "Delete map…",
                 danger: true,
-                confirm: `Delete "${map.name}"? This cannot be undone.`,
+                confirm: isOtherFloor(map)
+                  ? `Delete the floor "${floorLabel(map)}" from ${board.name}? This cannot be undone.`
+                  : `Delete "${map.name}"? This cannot be undone.`,
                 onSelect: onDelete,
               },
             ]}

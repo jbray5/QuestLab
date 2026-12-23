@@ -444,6 +444,17 @@ export interface BattleMap {
   dm_note?: string | null;
   /** Plan 99 — small JPEG for pickers; the full image is the fallback. */
   thumb_url?: string | null;
+  /** Plan 148 — the same map with the DM's marks on it. Only the DM's own screens draw it. */
+  dm_image_url?: string | null;
+  /** Plan 148 — the grid is drawn into the art, so no lines are drawn over it. */
+  grid_drawn?: boolean;
+  /** Plan 148 — floors: the first floor's id when this map is another floor of a board. */
+  board_id?: string | null;
+  floor_order?: number;
+  /** What the floor switcher calls this floor; on a first floor it also marks a board. */
+  floor_name?: string | null;
+  /** A hidden floor can't go on the table until the DM reveals it. */
+  floor_hidden?: boolean;
 }
 
 export interface MapProp {
@@ -462,6 +473,9 @@ export interface BattleMapCreate {
   grid_size?: number | null;
   regions?: FogRegion[];
   video_url?: string | null;
+  /** Plan 148 — make the new map a floor of this board. */
+  board_id?: string | null;
+  floor_hidden?: boolean;
 }
 
 export interface BattleMapUpdate {
@@ -473,6 +487,12 @@ export interface BattleMapUpdate {
   heightmap_url?: string | null;
   /** Plan 99 — small JPEG for pickers; the full image is the fallback. */
   thumb_url?: string | null;
+  /** Plan 148 — see BattleMap. */
+  dm_image_url?: string | null;
+  grid_drawn?: boolean;
+  floor_order?: number;
+  floor_name?: string | null;
+  floor_hidden?: boolean;
 }
 
 export interface BrushReveal {
@@ -502,6 +522,8 @@ export interface TableToken {
   model_height_ft?: number | null;
   // Short states the DM typed: "Large", "WIS 24". Shown to players.
   effects?: string[] | null;
+  /** Plan 148 — the floor (a battle-map id) this token stands on. DM-side only. */
+  floor?: string | null;
 }
 
 export interface TableStateRead {
@@ -545,6 +567,8 @@ export interface TableMapSummary {
   ground_url: string | null;
   props: MapProp[] | null;
   video_url?: string | null;
+  /** Plan 148 — the grid is drawn into the art; draw no lines over it. */
+  grid_drawn?: boolean;
 }
 
 // Plan 83 — one row of the remote-player window's initiative panel.

@@ -59,6 +59,25 @@ class BattleMap(SQLModel, table=True):
     # into a 200px box decodes tens of megapixels per card and stalls the HUD.
     thumb_url: Optional[str] = Field(default=None, max_length=1000)
     dm_note: Optional[str] = Field(default=None, max_length=300)
+    # Plan 148 — a second picture of the same map that only the DM's own
+    # screens draw (the same art with the DM's marks on it). Same size as
+    # image_url so tokens stay put. DM-only: it never enters the table
+    # projection or any /play payload.
+    dm_image_url: Optional[str] = Field(default=None, max_length=1000)
+    # Plan 148 — the grid is already drawn into the art, so no surface draws
+    # its own lines over it. grid_size still sizes tokens and measures.
+    grid_drawn: bool = Field(default=False)
+    # Plan 148 — floors. A board is a map plus the maps that name it here; each
+    # floor is a whole map of its own (picture, grid, fog areas, DM picture).
+    # None = this row is a board's first floor, or an ordinary single map.
+    board_id: Optional[uuid.UUID] = Field(default=None, index=True)
+    floor_order: int = Field(default=0)
+    # What the DM's floor switcher calls this floor. On a first floor it also
+    # marks the map as a board, so a board with one floor still shows its switcher.
+    floor_name: Optional[str] = Field(default=None, max_length=80)
+    # A hidden floor cannot be put on the table until the DM reveals it, so
+    # nothing about it can reach a player before then.
+    floor_hidden: bool = Field(default=False)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
@@ -82,6 +101,13 @@ class BattleMapCreate(BaseModel):
     video_url: Optional[str] = PydField(default=None, max_length=1000)
     thumb_url: Optional[str] = PydField(default=None, max_length=1000)
     dm_note: Optional[str] = PydField(default=None, max_length=300)
+    # Plan 148 — see BattleMap. ``board_id`` makes the new map a floor of that
+    # board; the service puts it last in the order.
+    dm_image_url: Optional[str] = PydField(default=None, max_length=1000)
+    grid_drawn: bool = False
+    board_id: Optional[uuid.UUID] = None
+    floor_name: Optional[str] = PydField(default=None, max_length=80)
+    floor_hidden: bool = False
 
 
 class BattleMapUpdate(BaseModel):
@@ -105,6 +131,12 @@ class BattleMapUpdate(BaseModel):
     video_url: Optional[str] = PydField(default=None, max_length=1000)
     thumb_url: Optional[str] = PydField(default=None, max_length=1000)
     dm_note: Optional[str] = PydField(default=None, max_length=300)
+    # Plan 148 — see BattleMap. A floor cannot change boards after it is made.
+    dm_image_url: Optional[str] = PydField(default=None, max_length=1000)
+    grid_drawn: Optional[bool] = None
+    floor_order: Optional[int] = PydField(default=None, ge=0, le=999)
+    floor_name: Optional[str] = PydField(default=None, max_length=80)
+    floor_hidden: Optional[bool] = None
 
 
 class BattleMapRead(BaseModel):
@@ -125,5 +157,11 @@ class BattleMapRead(BaseModel):
     video_url: Optional[str] = None
     thumb_url: Optional[str] = None
     dm_note: Optional[str] = None
+    dm_image_url: Optional[str] = None
+    grid_drawn: bool = False
+    board_id: Optional[uuid.UUID] = None
+    floor_order: int = 0
+    floor_name: Optional[str] = None
+    floor_hidden: bool = False
 
     model_config = {"from_attributes": True}

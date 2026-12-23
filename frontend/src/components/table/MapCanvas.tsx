@@ -1,4 +1,5 @@
-import { useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Minus, Plus } from "lucide-react";
 
 import type { BrushReveal, TableToken } from "../../api/types";
 import { CLASS_GLYPHS } from "../../lib/classGlyphs";
@@ -19,7 +20,53 @@ import { CONCENTRATION_COLOR, conditionLook } from "../../lib/conditions";
  * Aldous no longer read as two identical gold Bs. With `tvLabels` the name
  * plates are sized for the room (about 22 px at 720p, whatever the map's
  * size) and step down a row when they would overlap a neighbour's.
+ *
+ * Plan 148 — `zoomable` canvases (the DM's live pane, a remote player's own
+ * window) zoom with the wheel or a pinch and pan by dragging the map. The
+ * view is this window's alone: nothing is sent, so one player zooming in moves
+ * nobody else's map. A tap that doesn't drag is still a tap (ping, marker,
+ * reveal), fired on release. A map whose `grid_drawn` is set gets no grid
+ * lines of ours. `deskLabels` sizes name plates for someone sitting at the
+ * screen, between the DM's small plates and the room TV's big ones.
  */
+
+/** A zoomable canvas's view: a zoom factor over "whole map" and the map point at the centre. */
+type View = { z: number; cx: number; cy: number } | null;
+
+/**
+ * The view after zooming by `factor`. With a screen point, the map point under
+ * it stays under it. Back at "whole map" the view is null again.
+ */
+function zoomedView(
+  cur: View,
+  factor: number,
+  mapW: number,
+  mapH: number,
+  svg: SVGSVGElement | null,
+  clientX?: number,
+  clientY?: number,
+): View {
+  const z0 = cur?.z ?? 1;
+  const z1 = Math.min(ZOOM_MAX, Math.max(1, z0 * factor));
+  if (z1 === z0) return cur;
+  if (z1 === 1) return null;
+  let cx = cur?.cx ?? mapW / 2;
+  let cy = cur?.cy ?? mapH / 2;
+  if (svg && clientX !== undefined && clientY !== undefined) {
+    const p = toImageCoords(svg, clientX, clientY);
+    // The centre the pane is really showing (clamped), not the one asked for.
+    const rect = svg.getBoundingClientRect();
+    const mid = toImageCoords(svg, rect.left + rect.width / 2, rect.top + rect.height / 2);
+    cx = p.x + (mid.x - p.x) * (z0 / z1);
+    cy = p.y + (mid.y - p.y) * (z0 / z1);
+  }
+  return { z: z1, cx, cy };
+}
+
+/** How far in a zoomable canvas goes: one square about a third of the pane. */
+const ZOOM_MAX = 8;
+/** A press that moves less than this many screen pixels is a tap, not a pan. */
+const TAP_SLOP = 5;
 
 /** A token as the canvas draws it; the projection adds the PC's class (Plan 128). */
 export type CanvasToken = TableToken & { class_name?: string | null };
@@ -31,6 +78,8 @@ export interface MapCanvasMap {
   grid_size: number | null;
   /** Plan 71 — animated surface; the image is the poster beneath it. */
   video_url?: string | null;
+  /** Plan 148 — the grid is drawn into the art; no lines go over it. */
+  grid_drawn?: boolean;
 }
 
 /** Point-in-polygon (even-odd) plus the brush circles: is this spot lit? */
@@ -72,6 +121,18 @@ interface Props {
   fx?: { id: string; refId: string; kind: "damage" | "heal" | "ko"; amount: number | null }[];
   /** Plan 128 — name plates sized to read across a room (the TV and projector). */
   tvLabels?: boolean;
+  /** Plan 148 — with `tvLabels`: plates for someone at the screen, not across a room. */
+  deskLabels?: boolean;
+  /** Plan 148 — wheel and pinch zoom, drag to pan, and the zoom buttons. */
+  zoomable?: boolean;
+  /** Plan 148 — which bottom corner the zoom buttons take (default right). */
+  zoomCorner?: "left" | "right";
+  /**
+   * Plan 148 — a dragged token was let go at this screen point. Return true to
+   * say it was dropped on something outside the map (a floor), and the map
+   * leaves it be.
+   */
+  onTokenDrop?: (id: string, clientX: number, clientY: number) => boolean;
 }
 
 /** A name plate's box in map pixels, after it has stepped clear of its neighbours. */
@@ -118,9 +179,64 @@ export default function MapCanvas({
   onTokenRemove,
   fx = [],
   tvLabels = false,
+  deskLabels = false,
+  zoomable = false,
+  zoomCorner = "right",
+  onTokenDrop,
 }: Props) {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const dragId = useRef<string | null>(null);
+  // Plan 148 — this window's own view of the map: a zoom factor over "whole
+  // map" and the map point at the centre of the pane.
+  const [box, setBox] = useState({ w: 0, h: 0 });
+  const [view, setView] = useState<View>(null);
+  const press = useRef<{ x: number; y: number; cx: number; cy: number; moved: boolean } | null>(null);
+  const fingers = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef(0);
+  const attachBox = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return;
+    const ro = new ResizeObserver((entries) => {
+      const r = entries[0].contentRect;
+      setBox({ w: r.width, h: r.height });
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const mapW = map?.width ?? 1;
+  const mapH = map?.height ?? 1;
+  // Screen pixels per map pixel with the whole map in view.
+  const fit = box.w > 0 && box.h > 0 ? Math.min(box.w / mapW, box.h / mapH) : 0;
+  const zoom = zoomable && view ? view.z : 1;
+  // The stretch of map the pane shows, as wide and tall as the pane itself, so
+  // a zoomed-in portrait map fills a wide pane instead of staying a column.
+  const span = fit > 0 ? { w: box.w / (fit * zoom), h: box.h / (fit * zoom) } : { w: mapW, h: mapH };
+  const clampCentre = (c: number, size: number, full: number) =>
+    size >= full ? full / 2 : Math.min(Math.max(c, size / 2), full - size / 2);
+  const centre = {
+    x: clampCentre(view?.cx ?? mapW / 2, span.w, mapW),
+    y: clampCentre(view?.cy ?? mapH / 2, span.h, mapH),
+  };
+  const fitWidthZoom = fit > 0 ? Math.min(ZOOM_MAX, box.w / mapW / fit) : 1;
+
+  /** Zoom by `factor`, keeping the map point under a screen point where it is. */
+  function zoomAt(factor: number, clientX?: number, clientY?: number) {
+    const svg = svgRef.current;
+    setView((cur) => zoomedView(cur, factor, mapW, mapH, svg, clientX, clientY));
+  }
+
+  // The wheel zooms the map, not the page: that needs a listener React can't add.
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!zoomable || !svg) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+      setView((cur) => zoomedView(cur, factor, mapW, mapH, svg, e.clientX, e.clientY));
+    };
+    svg.addEventListener("wheel", onWheel, { passive: false });
+    return () => svg.removeEventListener("wheel", onWheel);
+  }, [zoomable, mapW, mapH, map?.image_url]);
 
   if (!map) {
     return (
@@ -154,7 +270,10 @@ export default function MapCanvas({
   // Plan 128 — name plates. On the TV the font follows the map's on-screen
   // scale: 3.2% of the map's limiting side reads as ~22 px on a 720p screen.
   // Plates that would collide step down a row instead of overprinting.
-  const tvFont = 0.032 * Math.max(H, W * 0.5625);
+  // On a zoomable canvas the plates are sized to what is in view, so zooming in
+  // enlarges the map and not the names.
+  const tvFont =
+    (deskLabels ? 0.019 : 0.032) * (zoomable ? Math.max(span.h, span.w * 0.5625) : Math.max(H, W * 0.5625));
   const plates = new Map<string, PlateBox>();
   {
     const placed: PlateBox[] = [];
@@ -189,6 +308,19 @@ export default function MapCanvas({
   }
 
   function handleCanvasDown(e: React.PointerEvent) {
+    if (zoomable && svgRef.current) {
+      // Press on the map: a pan if it moves, a tap if it doesn't (see pointer up).
+      fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      svgRef.current.setPointerCapture(e.pointerId);
+      if (fingers.current.size === 2) {
+        const [a, b] = [...fingers.current.values()];
+        pinch.current = Math.hypot(a.x - b.x, a.y - b.y);
+        press.current = null;
+        return;
+      }
+      press.current = { x: e.clientX, y: e.clientY, cx: centre.x, cy: centre.y, moved: false };
+      return;
+    }
     if (!editable || !onCanvasPointerDown || !svgRef.current) return;
     const { x, y } = toImageCoords(svgRef.current, e.clientX, e.clientY);
     onCanvasPointerDown(x, y, e);
@@ -200,30 +332,98 @@ export default function MapCanvas({
     svgRef.current?.setPointerCapture(e.pointerId);
   }
   function handlePointerMove(e: React.PointerEvent) {
-    if (!editable || !dragId.current || !onTokenMove || !svgRef.current) return;
-    const { x, y } = toImageCoords(svgRef.current, e.clientX, e.clientY);
-    onTokenMove(dragId.current, x, y);
+    if (!svgRef.current) return;
+    if (dragId.current) {
+      if (!editable || !onTokenMove) return;
+      const { x, y } = toImageCoords(svgRef.current, e.clientX, e.clientY);
+      onTokenMove(dragId.current, x, y);
+      return;
+    }
+    if (!zoomable || !fingers.current.has(e.pointerId)) return;
+    fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (fingers.current.size === 2) {
+      const [a, b] = [...fingers.current.values()];
+      const apart = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinch.current > 0 && apart > 0) zoomAt(apart / pinch.current, (a.x + b.x) / 2, (a.y + b.y) / 2);
+      pinch.current = apart;
+      return;
+    }
+    const from = press.current;
+    if (!from || fit <= 0) return;
+    const dx = e.clientX - from.x;
+    const dy = e.clientY - from.y;
+    if (!from.moved && Math.hypot(dx, dy) < TAP_SLOP) return;
+    from.moved = true;
+    if (zoom <= 1) return; // the whole map is in view: nothing to pan to
+    setView({ z: zoom, cx: from.cx - dx / (fit * zoom), cy: from.cy - dy / (fit * zoom) });
   }
   function handlePointerUp(e: React.PointerEvent) {
-    if (!dragId.current || !svgRef.current) return;
-    const { x, y } = toImageCoords(svgRef.current, e.clientX, e.clientY);
-    onTokenDragEnd?.(dragId.current, x, y);
-    dragId.current = null;
+    if (!svgRef.current) return;
+    if (dragId.current) {
+      const id = dragId.current;
+      dragId.current = null;
+      if (onTokenDrop?.(id, e.clientX, e.clientY)) return;
+      const { x, y } = toImageCoords(svgRef.current, e.clientX, e.clientY);
+      onTokenDragEnd?.(id, x, y);
+      return;
+    }
+    if (!zoomable) return;
+    const wasPinch = fingers.current.size > 1;
+    fingers.current.delete(e.pointerId);
+    pinch.current = 0;
+    const from = press.current;
+    press.current = null;
+    if (wasPinch || !from || from.moved) return;
+    if (editable && onCanvasPointerDown) {
+      const { x, y } = toImageCoords(svgRef.current, e.clientX, e.clientY);
+      onCanvasPointerDown(x, y, e);
+    }
+  }
+  function handlePointerCancel(e: React.PointerEvent) {
+    fingers.current.delete(e.pointerId);
+    pinch.current = 0;
+    press.current = null;
   }
 
+  const live = editable || zoomable;
+  const viewBox = zoomable
+    ? `${centre.x - span.w / 2} ${centre.y - span.h / 2} ${span.w} ${span.h}`
+    : `0 0 ${W} ${H}`;
+  const zoomBtn: React.CSSProperties = {
+    minWidth: 30,
+    minHeight: 30,
+    padding: "0 8px",
+    border: 0,
+    background: "transparent",
+    color: "var(--text, #ece7da)",
+    fontFamily: "inherit",
+    fontSize: "0.8rem",
+    cursor: "pointer",
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+  };
+
   return (
+    <div ref={attachBox} style={{ position: "relative", width: "100%", height: "100%", minWidth: 0, minHeight: 0 }}>
     <svg
       ref={svgRef}
-      viewBox={`0 0 ${W} ${H}`}
+      viewBox={viewBox}
       preserveAspectRatio="xMidYMid meet"
-      onPointerMove={editable ? handlePointerMove : undefined}
-      onPointerUp={editable ? handlePointerUp : undefined}
+      onPointerMove={live ? handlePointerMove : undefined}
+      onPointerUp={live ? handlePointerUp : undefined}
+      onPointerCancel={zoomable ? handlePointerCancel : undefined}
       style={{
+        position: "absolute",
+        inset: 0,
         width: "100%",
         height: "100%",
         display: "block",
         touchAction: "none",
-        cursor: editable ? "crosshair" : "default",
+        // A drag moves a token or the map; it never selects the name plates.
+        userSelect: "none",
+        WebkitUserSelect: "none",
+        cursor: editable ? "crosshair" : zoomable && zoom > 1 ? "grab" : "default",
       }}
     >
       <defs>
@@ -291,7 +491,7 @@ export default function MapCanvas({
       )}
 
       {/* Faint grid */}
-      {showGrid && grid > 0 && (
+      {showGrid && grid > 0 && !map.grid_drawn && (
         <g stroke="rgba(255,255,255,0.06)" strokeWidth={Math.max(1, grid * 0.012)}>
           {Array.from({ length: Math.floor(W / grid) }, (_, i) => (
             <line key={`vx-${i}`} x1={(i + 1) * grid} y1={0} x2={(i + 1) * grid} y2={H} />
@@ -330,9 +530,17 @@ export default function MapCanvas({
         />
       )}
 
-      {/* Click catcher for the editable console (below tokens). */}
-      {editable && (
-        <rect x="0" y="0" width={W} height={H} fill="transparent" onPointerDown={handleCanvasDown} />
+      {/* Click catcher for the editable console (below tokens); on a zoomable
+          canvas it is also what a drag pans, so it reaches past the map's edge. */}
+      {(editable || zoomable) && (
+        <rect
+          x={zoomable ? -W : 0}
+          y={zoomable ? -H : 0}
+          width={zoomable ? W * 3 : W}
+          height={zoomable ? H * 3 : H}
+          fill="transparent"
+          onPointerDown={handleCanvasDown}
+        />
       )}
 
       {/* Tokens — Plan 85: on player-facing canvases, foes and markers under
@@ -636,5 +844,45 @@ export default function MapCanvas({
         </g>
       )}
     </svg>
+    {zoomable && (
+      <div
+        role="group"
+        aria-label="Zoom"
+        style={{
+          position: "absolute",
+          ...(zoomCorner === "left" ? { left: 8 } : { right: 8 }),
+          bottom: 8,
+          display: "inline-flex",
+          alignItems: "center",
+          borderRadius: 999,
+          border: "1px solid var(--border2, #3a3f3c)",
+          background: "rgba(17,21,19,0.86)",
+          overflow: "hidden",
+        }}
+      >
+        {zoom > 1.001 && (
+          <button type="button" style={zoomBtn} onClick={() => setView(null)} title="Fit the whole map in view">
+            Whole map
+          </button>
+        )}
+        {zoom <= 1.001 && fitWidthZoom > 1.25 && (
+          <button
+            type="button"
+            style={zoomBtn}
+            onClick={() => setView({ z: fitWidthZoom, cx: W / 2, cy: 0 })}
+            title="Fill the width; drag the map to move down it"
+          >
+            Fit width
+          </button>
+        )}
+        <button type="button" style={zoomBtn} onClick={() => zoomAt(1 / 1.4)} disabled={zoom <= 1.001} aria-label="Zoom out" title="Zoom out">
+          <Minus size={15} aria-hidden />
+        </button>
+        <button type="button" style={zoomBtn} onClick={() => zoomAt(1.4)} disabled={zoom >= ZOOM_MAX} aria-label="Zoom in" title="Zoom in (or use the mouse wheel)">
+          <Plus size={15} aria-hidden />
+        </button>
+      </div>
+    )}
+    </div>
   );
 }

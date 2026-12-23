@@ -26,6 +26,8 @@ def list_battle_maps(campaign_id: uuid.UUID, db: DB, user: CurrentUser) -> list[
     try:
         maps = battle_map_service.list_maps(db, campaign_id, user)
         return [BattleMapRead.model_validate(m) for m in maps]
+    except battle_map_service.FloorInUseError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
     except PermissionError as exc:
@@ -55,6 +57,8 @@ def create_battle_map(
         return BattleMapRead.model_validate(
             battle_map_service.create_map(db, campaign_id, user, body)
         )
+    except battle_map_service.FloorInUseError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
     except PermissionError as exc:
@@ -78,6 +82,8 @@ def update_battle_map(
     """
     try:
         return BattleMapRead.model_validate(battle_map_service.update_map(db, map_id, user, body))
+    except battle_map_service.FloorInUseError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
     except PermissionError as exc:
@@ -95,6 +101,8 @@ def delete_battle_map(map_id: uuid.UUID, db: DB, user: CurrentUser) -> None:
     """
     try:
         battle_map_service.delete_map(db, map_id, user)
+    except battle_map_service.FloorInUseError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
     except PermissionError as exc:

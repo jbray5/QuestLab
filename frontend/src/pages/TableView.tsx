@@ -299,6 +299,10 @@ export default function TableView() {
             onTokenMove={moveMine}
             onTokenDragEnd={dropMine}
             tvLabels
+            // Plan 148 — a player at their own screen can zoom and pan; the room TV stays whole.
+            deskLabels={remote}
+            zoomable={remote}
+            zoomCorner="left"
           />
         </div>
       )}

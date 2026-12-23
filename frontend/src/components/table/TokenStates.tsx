@@ -61,7 +61,7 @@ export default function TokenStates({ tokens, onWrite }: Props) {
   const btn: React.CSSProperties = { fontSize: "0.62rem", padding: "0.08rem 0.3rem" };
 
   return (
-    <div style={{ border: "1px solid var(--border)", borderRadius: 8, padding: "5px 8px" }}>
+    <div style={open ? { border: "1px solid var(--border)", borderRadius: 8, padding: "5px 8px" } : undefined}>
       <button
         className="btn btn-ghost"
         style={{ ...btn, fontSize: "0.7rem" }}

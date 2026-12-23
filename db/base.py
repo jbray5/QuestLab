@@ -258,6 +258,13 @@ def patch_duckdb_schema() -> None:
         "ALTER TABLE side_quest_runs ADD COLUMN IF NOT EXISTS practice BOOLEAN DEFAULT FALSE",
         # 0069 — Plan 144: a quest's look (campfire)
         "ALTER TABLE side_quests ADD COLUMN IF NOT EXISTS ambience VARCHAR(20)",
+        # 0070 — Plan 148: a DM-only picture, a grid drawn into the art, and floors
+        "ALTER TABLE battle_maps ADD COLUMN IF NOT EXISTS dm_image_url VARCHAR(1000)",
+        "ALTER TABLE battle_maps ADD COLUMN IF NOT EXISTS grid_drawn BOOLEAN DEFAULT FALSE",
+        "ALTER TABLE battle_maps ADD COLUMN IF NOT EXISTS board_id UUID",
+        "ALTER TABLE battle_maps ADD COLUMN IF NOT EXISTS floor_order INTEGER DEFAULT 0",
+        "ALTER TABLE battle_maps ADD COLUMN IF NOT EXISTS floor_name VARCHAR(80)",
+        "ALTER TABLE battle_maps ADD COLUMN IF NOT EXISTS floor_hidden BOOLEAN DEFAULT FALSE",
         # 0035 — 2024 PHB recovery numbers (Paladin CD 2 uses; the
         # regain-one-on-short-rest pattern for CD + Second Wind).
         # seed_catalog() only fires on an empty table, so already-seeded

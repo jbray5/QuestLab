@@ -5,6 +5,8 @@ import { type Npc, npcsApi } from "../../api/npcs";
 import { sessionsApi } from "../../api/sessions";
 import { tableApi } from "../../api/table";
 import type { BattleMap, PlayerCharacter, TableStateRead, TableToken } from "../../api/types";
+import { floorsOf, tokensOnFloor } from "../../lib/floors";
+import type { ScenePreset } from "../board/scenePresets";
 
 export type CanvasMode = "ping" | "place" | "reveal" | "hide";
 
@@ -28,6 +30,12 @@ function insidePolygon(x: number, y: number, poly: number[][]): boolean {
  * token dragged in one is exactly where you left it in the other. Every write
  * also nudges the HUD / 3D Board copies of the state so their "● live" markers
  * stay honest.
+ *
+ * Plan 148 — floors. `liveMap` is what the players' screens show. `activeMap`
+ * is the map on the DM's canvas: the same one, unless the DM is looking at a
+ * hidden floor (`peek`), which never moves the table. New tokens belong to the
+ * floor on the canvas, and `tokensHere` are the ones standing on it. Every
+ * write still sends the whole token list, other floors included.
  */
 export function useTableController(sessionId: string, campaignId: string, party: PlayerCharacter[]) {
   const qc = useQueryClient();
@@ -51,7 +59,15 @@ export function useTableController(sessionId: string, campaignId: string, party:
     queryFn: () => sessionsApi.getCombatState(sessionId),
   });
 
-  const activeMap: BattleMap | null = maps.find((m) => m.id === state?.active_map_id) ?? null;
+  const liveMap: BattleMap | null = maps.find((m) => m.id === state?.active_map_id) ?? null;
+  const floors = floorsOf(maps, liveMap);
+  const [peekId, setPeekId] = useState<string | null>(null);
+  const peekMap = peekId ? (floors.find((f) => f.id === peekId && f.id !== liveMap?.id) ?? null) : null;
+  const peeking = !!peekMap;
+  const activeMap: BattleMap | null = peekMap ?? liveMap;
+  /** New tokens stand on the floor the DM is looking at. */
+  const floorStamp: { floor?: string } = floors.length > 0 && activeMap ? { floor: activeMap.id } : {};
+  const tokensHere = tokensOnFloor(state?.tokens ?? [], floors, activeMap?.id ?? null);
 
   function syncSiblings() {
     void qc.invalidateQueries({ queryKey: ["hud-table", sessionId] });
@@ -100,15 +116,16 @@ export function useTableController(sessionId: string, campaignId: string, party:
    */
   function regroupParty() {
     if (!activeMap || !state) return;
-    const pcTokens = state.tokens.filter((t) => t.kind === "pc");
+    const pcTokens = tokensHere.filter((t) => t.kind === "pc");
     if (!pcTokens.length) {
       addPartyTokens();
       return;
     }
+    const here = new Set(pcTokens.map((t) => t.id));
     const { cx, cy, step } = partyAnchor(pcTokens.length);
     let i = 0;
     const moved = state.tokens.map((t) => {
-      if (t.kind !== "pc") return t;
+      if (!here.has(t.id)) return t;
       const x = Math.round(cx + (i - (pcTokens.length - 1) / 2) * step);
       i += 1;
       return { ...t, x, y: Math.round(cy) };
@@ -120,7 +137,11 @@ export function useTableController(sessionId: string, campaignId: string, party:
     if (!activeMap || !state) return;
     const existingRefs = new Set(state.tokens.map((t) => t.ref_id).filter(Boolean));
     const newcomers = party.filter((pc) => !existingRefs.has(pc.id));
-    if (!newcomers.length) return;
+    // Plan 148 — PCs standing on another floor come to this one.
+    const hereIds = new Set(tokensHere.map((t) => t.id));
+    const climbing = state.tokens.filter((t) => t.kind === "pc" && !hereIds.has(t.id));
+    const arriving = newcomers.length + climbing.length;
+    if (!arriving) return;
     // Plan 83 — with fog on, the party lands inside the first revealed region
     // instead of somewhere in the dark.
     const unit = activeMap.grid_size && activeMap.grid_size > 0 ? activeMap.grid_size : Math.min(activeMap.width, activeMap.height) / 20;
@@ -138,19 +159,27 @@ export function useTableController(sessionId: string, campaignId: string, party:
       cx = xs.reduce((a, b) => a + b, 0) / xs.length;
       cy = ys.reduce((a, b) => a + b, 0) / ys.length;
       const w = Math.max(...xs) - Math.min(...xs);
-      step = Math.max(unit, Math.min(unit * 1.4, w / (newcomers.length + 1)));
+      step = Math.max(unit, Math.min(unit * 1.4, w / (arriving + 1)));
     }
-    const fresh: TableToken[] = newcomers.map((pc, i) => ({
+    let slot = 0;
+    const spot = () => {
+      const x = Math.round(cx + (slot - (arriving - 1) / 2) * step);
+      slot += 1;
+      return { x, y: Math.round(cy) };
+    };
+    const climbingIds = new Set(climbing.map((t) => t.id));
+    const moved = state.tokens.map((t) => (climbingIds.has(t.id) ? { ...t, ...spot(), ...floorStamp } : t));
+    const fresh: TableToken[] = newcomers.map((pc) => ({
       id: `pc-${pc.id}`,
       kind: "pc" as const,
       ref_id: pc.id,
       label: pc.character_name,
       image_url: pc.portrait_url ?? null,
-      x: Math.round(cx + (i - (newcomers.length - 1) / 2) * step),
-      y: Math.round(cy),
+      ...spot(),
       size: 1,
+      ...floorStamp,
     }));
-    patchNow({ tokens: [...state.tokens, ...fresh] });
+    patchNow({ tokens: [...moved, ...fresh] });
   }
 
   function addToken(kind: "monster" | "custom") {
@@ -170,6 +199,7 @@ export function useTableController(sessionId: string, campaignId: string, party:
       x: activeMap.width * 0.5,
       y: activeMap.height * 0.4,
       size: 1,
+      ...floorStamp,
     };
     patchNow({ tokens: [...state.tokens, t] });
   }
@@ -195,6 +225,7 @@ export function useTableController(sessionId: string, campaignId: string, party:
       x: activeMap.width * 0.5,
       y: activeMap.height * 0.4,
       size: 1,
+      ...floorStamp,
     };
     patchNow({ tokens: [...state.tokens, t] });
   }
@@ -219,6 +250,7 @@ export function useTableController(sessionId: string, campaignId: string, party:
         x: activeMap.width * (0.3 + 0.1 * (i % 5)),
         y: activeMap.height * (0.22 + 0.12 * Math.floor(i / 5)),
         size: 1,
+        ...floorStamp,
       }));
     if (fresh.length) patchNow({ tokens: [...state.tokens, ...fresh] });
   }
@@ -231,7 +263,9 @@ export function useTableController(sessionId: string, campaignId: string, party:
     applyLocal({ tokens: (state?.tokens ?? []).map((t) => (t.id === id ? { ...t, x, y } : t)) });
   }
   function commitTokens() {
-    if (state) void tableApi.updateState(sessionId, { tokens: state.tokens }).then(syncSiblings);
+    // The cache, not this render's copy: the drag's last move may not have rendered yet.
+    const now = qc.getQueryData<TableStateRead>(key) ?? state;
+    if (now) void tableApi.updateState(sessionId, { tokens: now.tokens }).then(syncSiblings);
   }
 
   /** Paint a reveal where the DM taps: a 3-cell circle. Turns fog on so it shows. */
@@ -280,6 +314,9 @@ export function useTableController(sessionId: string, campaignId: string, party:
   }
 
   function onCanvasDown(x: number, y: number) {
+    // Plan 148 — pings and fog are for the map the players see. On a floor only
+    // the DM is looking at, a tap can still drop a marker.
+    if (peeking && mode !== "place") return;
     if (mode === "ping") {
       void tableApi.ping(sessionId, x, y);
     } else if (mode === "reveal") {
@@ -297,9 +334,58 @@ export function useTableController(sessionId: string, campaignId: string, party:
         x,
         y,
         size: 1,
+        ...floorStamp,
       };
       patchNow({ tokens: [...state.tokens, t] });
     }
+  }
+
+  /** Plan 148 — take the table, and so every player screen, to another floor. */
+  function goToFloor(mapId: string) {
+    setPeekId(null);
+    applyLocal({ active_map_id: mapId });
+    void tableApi.updateState(sessionId, { active_map_id: mapId }).then((fresh) => {
+      // The server may have changed which floor tokens stand on: take its copy.
+      qc.setQueryData<TableStateRead>(key, fresh);
+      syncSiblings();
+    });
+  }
+  /**
+   * Plan 148 — a saved scene in one write: its light, weather and title, and
+   * its map when it names another one. A scene never opens a hidden floor.
+   */
+  function applyScene(scene: ScenePreset) {
+    const patch: Partial<TableStateRead> = {
+      darkness: scene.darkness,
+      weather: scene.weather ?? null,
+      title: scene.title ?? "",
+    };
+    const target = scene.mapId && scene.mapId !== liveMap?.id ? maps.find((m) => m.id === scene.mapId) : null;
+    if (target && !target.floor_hidden) patch.active_map_id = target.id;
+    setPeekId(null);
+    applyLocal(patch);
+    void tableApi.updateState(sessionId, patch).then((fresh) => {
+      qc.setQueryData<TableStateRead>(key, fresh);
+      syncSiblings();
+    });
+  }
+  /** Plan 148 — a hidden floor becomes a floor like any other. The table doesn't move. */
+  function revealFloor(mapId: string) {
+    return tableApi.updateMap(mapId, { floor_hidden: false }).then(() => {
+      void qc.invalidateQueries({ queryKey: ["battle-maps", campaignId] });
+    });
+  }
+  /** Plan 148 — move one token to another floor; it lands in the middle of it. */
+  function sendToFloor(tokenId: string, mapId: string) {
+    const target = floors.find((f) => f.id === mapId);
+    if (!state || !target) return;
+    patchNow({
+      tokens: state.tokens.map((t) =>
+        t.id === tokenId
+          ? { ...t, floor: target.id, x: Math.round(target.width * 0.5), y: Math.round(target.height * 0.5) }
+          : t,
+      ),
+    });
   }
 
   // Plan 72 — one click flips a whole hostile faction to neutral.
@@ -338,6 +424,15 @@ export function useTableController(sessionId: string, campaignId: string, party:
     maps,
     combat,
     activeMap,
+    liveMap,
+    floors,
+    peeking,
+    peek: setPeekId,
+    goToFloor,
+    revealFloor,
+    sendToFloor,
+    applyScene,
+    tokensHere,
     mode,
     setMode,
     patchNow,
