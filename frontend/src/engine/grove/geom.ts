@@ -21,7 +21,7 @@ export function at(map: MapDef, u: number, v: number, y = 0): THREE.Vector3 {
  * surface vein is wider than it is tall); `grain` is how many world units one
  * turn of the bark texture covers.
  */
-export function limbGeometry(points: THREE.Vector3[], r0: number, r1: number, opts: { radial?: number; squash?: number; grain?: number; seed?: number; knots?: number } = {}): THREE.BufferGeometry {
+export function limbGeometry(points: THREE.Vector3[], r0: number, r1: number, opts: { radial?: number; squash?: number; grain?: number; seed?: number; knots?: number; closed?: boolean } = {}): THREE.BufferGeometry {
   const radial = opts.radial ?? 10;
   const squash = opts.squash ?? 1;
   const grain = opts.grain ?? 1.6;
@@ -49,7 +49,9 @@ export function limbGeometry(points: THREE.Vector3[], r0: number, r1: number, op
     lift.crossVectors(t, side).normalize();
     // Taper, with the last tenth running to a point.
     const taper = r0 + (r1 - r0) * k;
-    const tip = k > 0.9 ? 1 - ((k - 0.9) / 0.1) * 0.7 : 1;
+    // A closed one is rounded shut at both ends, so neither shows as a cut tube.
+    const shut = (u: number) => Math.sqrt(Math.max(0.0009, 1 - u * u));
+    const tip = opts.closed ? (k < 0.05 ? shut(1 - k / 0.05) : k > 0.9 ? shut((k - 0.9) / 0.1) : 1) : k > 0.9 ? 1 - ((k - 0.9) / 0.1) * 0.7 : 1;
     for (let j = 0; j <= radial; j++) {
       const a = (j / radial) * Math.PI * 2;
       const knot = 1 + knots * (noise2(k * length * 0.9 + seed, Math.cos(a) * 1.3 + Math.sin(a) * 0.7 + seed * 3, seed) - 0.5) * 2;

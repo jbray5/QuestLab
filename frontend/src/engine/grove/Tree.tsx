@@ -104,7 +104,7 @@ function trunkLimbs(t: Trunk, seed: number): THREE.BufferGeometry | null {
       const r = skin(t, a, y, seed) * 0.97;
       lip.push(new THREE.Vector3(Math.sin(a) * r, y - (i === 0 || i === n ? 0.2 : 0), Math.cos(a) * r));
     }
-    parts.push(limbGeometry(lip, 0.3, 0.3, { radial: 9, grain: 1.2, seed: seed + 3, knots: 0.2 }));
+    parts.push(limbGeometry(lip, 0.3, 0.3, { radial: 9, grain: 1.2, seed: seed + 3, knots: 0.2, closed: true }));
   }
   for (let i = 0; i < t.boughs; i++) {
     const a = (i / t.boughs) * Math.PI * 2 + (rnd(i, seed + 11) - 0.5) * 0.7;
@@ -176,7 +176,7 @@ function Limbs({ map }: { map: MapDef }) {
         const end = k / (l.pts.length - 1);
         return at(map, u, v, lying ? r * (0.3 - 0.55 * Math.max(0, end - 0.75) * 4) + 0.22 * r * (noise2(u * 23, v * 23, i) - 0.5) : y);
       });
-      return limbGeometry(pts, l.r0 * (lying ? 1.25 : 1), l.r1, { radial: 10, squash: lying ? 0.62 : 1, grain: 1.3, seed: 60 + i, knots: lying ? 0.36 : 0.2 });
+      return limbGeometry(pts, l.r0 * (lying ? 1.25 : 1), l.r1, { radial: 10, squash: lying ? 0.62 : 1, grain: 1.3, seed: 60 + i, knots: lying ? 0.36 : 0.2, closed: true });
     });
     return parts.length ? mergeGeometries(parts) : null;
   }, [map]);
