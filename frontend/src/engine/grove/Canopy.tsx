@@ -8,7 +8,7 @@ import { insideOutline, toWorld } from "../maps";
 import { useQuality } from "../quality";
 import { boughHeading, insideWall, outlineCentre, outlineRadius, sunFrom, wallPlan, wallPoint } from "./geom";
 import { shaftTexture, singleLeafTexture, sprayTexture, strandTexture } from "./leafArt";
-import { grove, patch, rnd, seeThrough, translucent, wind } from "./shader";
+import { type Free, grove, patch, rnd, seeThrough, translucent, twins, wind } from "./shader";
 
 /**
  * The leaves overhead (Plan 149), and what they do to the place under them.
@@ -23,7 +23,7 @@ import { grove, patch, rnd, seeThrough, translucent, wind } from "./shader";
  */
 const SHEET = "/engine/tex/leaves.png";
 
-function leafMaterial(map: THREE.Texture, tint: string, along: string, reach: number, speed: number): THREE.MeshStandardMaterial {
+function leafMaterial(map: THREE.Texture, tint: string, along: Free, reach: number, speed: number): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ map, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.74, metalness: 0, color: tint });
   translucent(m, 0.42);
   wind(m, along, reach, speed);
@@ -32,7 +32,7 @@ function leafMaterial(map: THREE.Texture, tint: string, along: string, reach: nu
 }
 
 /** The same sway for the shadow the card throws, so the light on the ground moves with the leaves. */
-function leafShadow(along: string, reach: number, speed: number): THREE.MeshDepthMaterial {
+function leafShadow(along: Free, reach: number, speed: number): THREE.MeshDepthMaterial {
   return wind(new THREE.MeshDepthMaterial(), along, reach, speed);
 }
 
@@ -209,14 +209,14 @@ function Leaves({ map, canopy, sheet }: { map: MapDef; canopy: Canopy; sheet: TH
     const meshes: THREE.InstancedMesh[] = [];
     const mats: THREE.Material[] = [];
     sprays.forEach((tex, k) => {
-      const mat = leafMaterial(tex, tint, "uv.y", 0.035, 1.3);
-      const depth = leafShadow("uv.y", 0.035, 1.3);
+      const mat = leafMaterial(tex, tint, "top", 0.035, 1.3);
+      const depth = leafShadow("top", 0.035, 1.3);
       mats.push(mat, depth);
       meshes.push(instanced(sprayGeo, mat, depth, sprayMats[k], true));
     });
     strands.forEach((tex, k) => {
-      const mat = leafMaterial(tex, tint, "pow(1.0 - uv.y, 1.6)", 0.55, 0.8);
-      const depth = leafShadow("pow(1.0 - uv.y, 1.6)", 0.55, 0.8);
+      const mat = leafMaterial(tex, tint, "hang", 0.55, 0.8);
+      const depth = leafShadow("hang", 0.55, 0.8);
       mats.push(mat, depth);
       meshes.push(instanced(strandGeo, mat, depth, strandMats[k], !fast));
     });
@@ -307,6 +307,7 @@ function Falling({ map, canopy, sheet }: { map: MapDef; canopy: Canopy; sheet: T
     const top = canopy.h + 2;
     const mat = new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.8, color: canopy.leaf ?? "#c4cf8c" });
     translucent(mat, 0.4);
+    twins.fall?.(mat, top);
     patch(mat, `fall:${top.toFixed(2)}`, (shader) => {
       shader.uniforms.uTime = grove.time;
       shader.vertexShader = shader.vertexShader.replace("void main() {", "uniform float uTime;\nvoid main() {").replace(

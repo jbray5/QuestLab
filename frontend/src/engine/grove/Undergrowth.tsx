@@ -29,7 +29,7 @@ function Grass({ map, plan, around }: { map: MapDef; plan: GroundPlan; around: b
     const mat = new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.36, side: THREE.DoubleSide, roughness: 0.92, metalness: 0 });
     upLit(mat);
     translucent(mat, 0.1);
-    wind(mat, "uv.y * uv.y", 0.16, 1.7);
+    wind(mat, "blade", 0.16, 1.7);
 
     // Two cards crossed, foot at the origin, lit as the ground is.
     const card = () => {
@@ -155,7 +155,7 @@ function Scatter({ model, spots, shadow = true, sway = 0 }: { model: string; spo
         mat.alphaTest = 0.45;
         mat.side = THREE.DoubleSide;
         translucent(mat, 0.16);
-        if (sway > 0) wind(mat, "clamp(position.y * 2.2, 0.0, 1.0)", sway, 1.2);
+        if (sway > 0) wind(mat, "stem", sway, 1.2);
       }
       made.push(mat);
       const mesh = new THREE.InstancedMesh(src.geometry, mat, Math.max(1, mine.length));

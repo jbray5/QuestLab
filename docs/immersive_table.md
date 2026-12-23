@@ -239,6 +239,30 @@ Fast mode is chosen by `FpsProbe`, which times frames only after loading and sha
 been quiet for four seconds, and leaves stalled frames out of the count. To measure a load:
 `?stats=1` puts the renderer on `window.__ql` (`gl.info.programs.length` is the shader count).
 
+## The WebGPU renderer (Plan 151, in progress)
+
+The table draws with three's WebGL renderer. A second path draws the same scene with three's
+WebGPU renderer, which is where bounce light, anti-aliasing that remembers earlier frames and the
+rest of three's newer lighting live. It is opt-in and unfinished: add `?gpu=1` to the table's
+address. Without it nothing below runs and the page does not fetch the node library.
+
+- `EngineTable.tsx` hands the canvas a `WebGPURenderer` and waits for `gpu/nodes.ts` before it
+  builds the scene.
+- `gpu/nodes.ts` holds the node version of every custom shader. The WebGPU renderer ignores
+  `onBeforeCompile`; it builds each stock material's node twin by copying its properties, so a
+  node set on the stock material is used. Each patch in `grove/shader.ts` calls its twin through
+  the `twins` table, which stays empty on WebGL. A new patch needs both halves.
+- `gpu/GpuPost.tsx` is the last passes, in place of `Post`: bounce light and contact shade,
+  temporal anti-aliasing, bloom, the grade.
+- `Warmer` is WebGL-only and is left out.
+
+Measuring: `?gpuoff=gi,aa,bloom,grade` leaves passes out, `?gpushow=bounce|open|surface|facing`
+shows one buffer, `?gpuscale=0.67` draws the scene smaller and enlarges it in the anti-aliasing
+pass. With `?stats=1` the renderer is on `window.__ql` as before.
+
+It is slower than the WebGL table today and its light is not yet balanced against it. The plan
+(`plans/00151-webgpu-renderer.md`) has the measurements, what was learned and the order of work.
+
 ## Honest limits, today
 
 - Figures walk in straight lines and through walls or furniture — pathing

@@ -1,7 +1,7 @@
 import { OrbitControls, useProgress } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Component, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Component, lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CameraHome, CameraKeys } from "./Controls";
 import { KEY_HELP } from "./keys";
 import { useParams } from "react-router-dom";
@@ -185,6 +185,20 @@ type StreamPayload = { type: string; x?: number; y?: number; kind?: string; ref_
 /** Where the Fast choice is kept between visits. */
 const FAST_KEY = "ql.engine.fast";
 
+// Plan 151 — the WebGPU renderer, behind ?gpu=1 while it is brought level with the WebGL one.
+// Both it and its passes are fetched only when asked for: the ordinary table pays nothing for them.
+const GpuPost = lazy(() => import("./gpu/GpuPost"));
+const GPU_ASKED = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("gpu") === "1";
+
+/** A WebGPU renderer for the canvas r3f hands over, ready to draw. */
+async function gpuRenderer(given: { canvas: unknown }): Promise<THREE.WebGLRenderer> {
+  const { WebGPURenderer } = await import("three/webgpu");
+  const renderer = new WebGPURenderer({ canvas: given.canvas as HTMLCanvasElement, antialias: false, powerPreference: "high-performance" });
+  await renderer.init();
+  // r3f types its renderer as the WebGL one; the two share the surface the table uses.
+  return renderer as unknown as THREE.WebGLRenderer;
+}
+
 export default function EngineTable() {
   const { sessionId } = useParams<{ sessionId: string }>();
   const { data, refetch, isError } = useQuery({
@@ -280,6 +294,12 @@ export default function EngineTable() {
   const dropFx = useCallback((id: string) => setFx((cur) => cur.filter((f) => f.id !== id)), []);
 
   const [grid, setGrid] = useState(true);
+  // Plan 151 — the scene's materials look for their WebGPU twins as they are made, so on that
+  // renderer nothing is built until the twins are in.
+  const [twinsIn, setTwinsIn] = useState(!GPU_ASKED);
+  useEffect(() => {
+    if (GPU_ASKED) void import("./gpu/nodes").then(() => setTwinsIn(true));
+  }, []);
   // Plan 113 — Fast mode: chosen here, or turned on by the probe when the machine can't keep up.
   const [fast, setFast] = useState(() => {
     try {
@@ -539,7 +559,7 @@ export default function EngineTable() {
       </div>
     );
   }
-  if (!data || !map) {
+  if (!data || !map || !twinsIn) {
     return (
       <div className="et-root">
         <style>{CSS}</style>
@@ -680,10 +700,11 @@ export default function EngineTable() {
         style={{ zIndex: 0 }}
         shadows={fast ? false : { type: THREE.VSMShadowMap }}
         dpr={fast ? 1 : [1, 1.5]}
-        gl={{ antialias: false, powerPreference: "high-performance" }}
+        gl={GPU_ASKED ? gpuRenderer : { antialias: false, powerPreference: "high-performance" }}
         camera={{ fov: 42, near: 0.1, far: 260, position: eye }}
         onCreated={({ gl, scene }) => {
-          gl.toneMapping = THREE.AgXToneMapping;
+          // The WebGPU picture is graded in its own last pass (gpu/GpuPost), as the WebGL one is in Post.
+          gl.toneMapping = GPU_ASKED ? THREE.NoToneMapping : THREE.AgXToneMapping;
           gl.toneMappingExposure = 1.15;
           // ?stats=1 — the renderer and scene on window.__ql, for measuring draw calls and frame cost.
           if (new URLSearchParams(window.location.search).get("stats") === "1") {
@@ -693,7 +714,8 @@ export default function EngineTable() {
       >
         <SceneBoundary onError={(e) => setErr(e.message)}>
           <QualityContext.Provider value={quality}>
-          <Warmer />
+          {/* The warm-up reads the WebGL renderer's own bookkeeping; WebGPU builds its pipelines off the page's thread already. */}
+          {!GPU_ASKED && <Warmer />}
           {!fast && <FpsProbe key={map.id} onSlow={() => { if (!fastChosen.current) setFast(true); }} />}
           <Suspense key={map.id} fallback={null}>
             <MapScene map={map} painted={painted} grid={grid && !map.free} target={dest} darkness={data.darkness} fog={fog} weather={data.weather} onFloorClick={onFloorClick} revealedExits={data.revealed_exits ?? []}>
@@ -729,7 +751,13 @@ export default function EngineTable() {
           kick={kick}
         />
         <RimLight />
-        <Post fast={fast} cinema={cinema} diorama={!!map.free && map.surface === "built" && !painted} focus={focus ? [focus.at.x, 0.9, focus.at.z] : active ? [active.cell.x, 1.0, active.cell.z] : null} />
+        {GPU_ASKED ? (
+          <Suspense fallback={null}>
+            <GpuPost fast={fast} diorama={!!map.free && map.surface === "built" && !painted} />
+          </Suspense>
+        ) : (
+          <Post fast={fast} cinema={cinema} diorama={!!map.free && map.surface === "built" && !painted} focus={focus ? [focus.at.x, 0.9, focus.at.z] : active ? [active.cell.x, 1.0, active.cell.z] : null} />
+        )}
       </Canvas>
     </div>
   );
