@@ -384,6 +384,10 @@ function insideBy(m: MapDef, pts: [number, number][], x: number, z: number): num
     const [ax, az] = toWorld(m, pts[i][0], pts[i][1]);
     const [bx, bz] = toWorld(m, pts[j][0], pts[j][1]);
     if (az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax) inside = !inside;
+    // A side that runs along the picture's own edge is not a side of the rise: the land carries on past it.
+    const [pu, pv] = pts[i];
+    const [qu, qv] = pts[j];
+    if ((pu === qu && (pu === 0 || pu === 1)) || (pv === qv && (pv === 0 || pv === 1))) continue;
     const dx = bx - ax;
     const dz = bz - az;
     const k = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1), 0, 1);
@@ -407,6 +411,8 @@ function landFrom(m: MapDef, x: number, z: number): number {
 
 /** Samples of the land per world unit, each way. */
 const LAND_PER_UNIT = 4;
+/** Samples on the picture's very edge are asked a hair inside it, so they still count as inside an outline that ends there. */
+const EDGE_IN = 0.9995;
 const LANDS = new WeakMap<MapDef, { nx: number; nz: number; y: Float32Array }>();
 
 /**
@@ -422,7 +428,7 @@ export function landAt(m: MapDef, u: number, v: number): number {
     const nx = Math.max(2, Math.round(m.w * LAND_PER_UNIT) + 1);
     const nz = Math.max(2, Math.round(m.h * LAND_PER_UNIT) + 1);
     const y = new Float32Array(nx * nz);
-    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) y[j * nx + i] = landFrom(m, (i / (nx - 1) - 0.5) * m.w, (j / (nz - 1) - 0.5) * m.h);
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) y[j * nx + i] = landFrom(m, (i / (nx - 1) - 0.5) * m.w * EDGE_IN, (j / (nz - 1) - 0.5) * m.h * EDGE_IN);
     grid = { nx, nz, y };
     LANDS.set(m, grid);
   }

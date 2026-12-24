@@ -391,6 +391,16 @@ export function TableConsoleModal({
                   No NPCs in this campaign yet.
                 </span>
               )}
+              {t.waitingHere.length > 0 && (
+                <button
+                  className="btn"
+                  style={{ fontSize: "0.7rem" }}
+                  title="Every token with a dashed ring is on your screen only. This puts them all on the players' screens at once"
+                  onClick={() => t.showWaiting()}
+                >
+                  Show the players ({t.waitingHere.length})
+                </button>
+              )}
               {t.groups.map((g) => (
                 <button
                   key={g}
@@ -407,7 +417,10 @@ export function TableConsoleModal({
               {t.tokensHere.map((tok) => (
                 <div key={tok.id} style={{ display: "flex", gap: 4, alignItems: "center", fontSize: "0.72rem" }}>
                   <span style={{ width: 8, height: 8, borderRadius: "50%", background: tok.kind === "pc" ? "#d6af36" : tok.kind === "monster" ? "#b0472f" : "#8a8fa3", flexShrink: 0 }} />
-                  <span style={{ flex: 1, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{tok.label}</span>
+                  <span style={{ flex: 1, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {tok.label}
+                    {tok.stage && <span style={{ color: "var(--muted)" }}> · only you see it</span>}
+                  </span>
                   <button className="btn btn-ghost" style={{ padding: "0 0.35rem", color: "var(--danger, #ef5350)" }} onClick={() => t.removeToken(tok.id)} aria-label={`Remove ${tok.label}`}>
                   <X size={14} aria-hidden="true" />
                 </button>

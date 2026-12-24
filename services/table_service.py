@@ -17,7 +17,6 @@ picture, name and id cannot reach a player before the DM reveals it. A map's
 DM-only picture is never copied into the projection.
 """
 
-import re
 import uuid
 from typing import Optional
 
@@ -41,7 +40,8 @@ from domain.table_state import (
     Token,
 )
 from integrations.event_bus import publish_table_ping, publish_table_updated, recent_table_rolls
-from services import battle_map_service, session_service
+from services import battle_map_service, session_service, table_stage
+from services.table_stage import stem as _stem
 
 
 def get_table_state(db: DBSession, session_id: uuid.UUID, dm_email: str) -> TableStateRead:
@@ -96,6 +96,10 @@ def _rescale_tokens_for_map(
     moved: list[dict] = []
     for token in tokens:
         fresh = dict(token)
+        # Plan 153 — a waiting token was set up on one map and stays where it was put.
+        if table_stage.staged(fresh):
+            moved.append(fresh)
+            continue
         try:
             fresh["x"] = round(min(max(float(fresh.get("x", 0)) / ow, 0.0), 1.0) * nw, 2)
             fresh["y"] = round(min(max(float(fresh.get("y", 0)) / oh, 0.0), 1.0) * nh, 2)
@@ -171,7 +175,11 @@ def update_table_state(
         if floor_ids and not same_board:
             arriving = patch["tokens"] if patch.get("tokens") is not None else state.tokens
             patch["tokens"] = [
-                dict(t) if t.get("floor") in floor_ids else {**t, "floor": str(switched_to.id)}
+                (
+                    dict(t)
+                    if t.get("floor") in floor_ids or table_stage.staged(t)
+                    else {**t, "floor": str(switched_to.id)}
+                )
                 for t in (arriving or [])
             ]
 
@@ -260,6 +268,115 @@ def stand_down(db: DBSession, session_id: uuid.UUID, dm_email: str, group: str) 
     return _save_tokens(db, session_id, state, tokens)
 
 
+def show_tokens(
+    db: DBSession,
+    session_id: uuid.UUID,
+    dm_email: str,
+    ids: Optional[list[str]] = None,
+    group: Optional[str] = None,
+) -> TableStateRead:
+    """Show the players tokens that were waiting on the map (Plan 153).
+
+    One action for the moment a set-up scene begins: every token standing on
+    the map that is showing appears on every screen at once. ``ids`` or
+    ``group`` narrow it to some of them. Tokens still in the tray have no place
+    on the map and are not touched: those are dropped in one at a time.
+
+    Args:
+        db: Active database session.
+        session_id: UUID of the game session.
+        dm_email: Email of the requesting DM.
+        ids: Only these tokens, when given.
+        group: Only this group's tokens, when given.
+
+    Returns:
+        The refreshed TableStateRead.
+
+    Raises:
+        ValueError: If the session has no table state.
+        PermissionError: If the DM does not own the campaign.
+    """
+    session_service.get_session(db, session_id, dm_email)
+    state = TableStateRepo.get_by_session(db, session_id)
+    if state is None:
+        raise ValueError("No table state for this session.")
+    here = str(state.active_map_id) if state.active_map_id else None
+    shown_map = BattleMapRepo.get_by_id(db, state.active_map_id) if state.active_map_id else None
+    has_floors = shown_map is not None and bool(battle_map_service.floors_of(db, shown_map))
+    wanted = set(ids) if ids is not None else None
+    tokens = []
+    for raw in state.tokens or []:
+        t = dict(raw)
+        waiting = t.get("stage") == table_stage.HELD and t.get("floor") in (None, here)
+        chosen = (wanted is None or t.get("id") in wanted) and (
+            group is None or t.get("group") == group
+        )
+        if waiting and chosen:
+            t["stage"] = None
+            # On a map without floors it is a token like any other from here on.
+            if not has_floors:
+                t["floor"] = None
+        tokens.append(t)
+    return _save_tokens(db, session_id, state, tokens)
+
+
+def place_token(
+    db: DBSession,
+    session_id: uuid.UUID,
+    dm_email: str,
+    token_id: str,
+    x: float,
+    y: float,
+    keep_back: bool = False,
+) -> TableStateRead:
+    """Drop a token from the DM's tray onto the map that is showing (Plan 153).
+
+    The players see it from the moment it lands, and not before, unless
+    ``keep_back`` leaves it waiting on the map.
+
+    Args:
+        db: Active database session.
+        session_id: UUID of the game session.
+        dm_email: Email of the requesting DM.
+        token_id: The tray token.
+        x: Where it lands, in image pixels.
+        y: Where it lands, in image pixels.
+        keep_back: Leave it on the DM's screens only.
+
+    Returns:
+        The refreshed TableStateRead.
+
+    Raises:
+        ValueError: If there is no map showing, or no such token in the tray.
+        PermissionError: If the DM does not own the campaign.
+    """
+    session_service.get_session(db, session_id, dm_email)
+    state = TableStateRepo.get_by_session(db, session_id)
+    shown_map = (
+        BattleMapRepo.get_by_id(db, state.active_map_id)
+        if state is not None and state.active_map_id
+        else None
+    )
+    if state is None or shown_map is None:
+        raise ValueError("There is no map on the table.")
+    tokens = [dict(t) for t in (state.tokens or [])]
+    mine = next(
+        (t for t in tokens if t.get("id") == token_id and t.get("stage") == table_stage.TRAY),
+        None,
+    )
+    if mine is None:
+        raise ValueError("That token is not in the tray.")
+    if shown_map.width and shown_map.height:
+        x = min(max(float(x), 0.0), float(shown_map.width))
+        y = min(max(float(y), 0.0), float(shown_map.height))
+    has_floors = bool(battle_map_service.floors_of(db, shown_map))
+    mine["x"] = float(x)
+    mine["y"] = float(y)
+    mine["stage"] = table_stage.HELD if keep_back else None
+    mine["floor"] = str(shown_map.id) if (keep_back or has_floors) else None
+    return _save_tokens(db, session_id, state, tokens)
+
+
 # Plan 111 — how tall a figure stands on the immersive table, in feet. The
 # engine scales a model's bounding box to this, so a bought model and a
 # Character Creator export stand right beside each other whatever their file
@@ -318,22 +435,6 @@ def height_ft_for_size(size: CreatureSize | str | None) -> float:
         return _SIZE_HEIGHT_FT[CreatureSize(size)]
     except (ValueError, KeyError):
         return _SIZE_HEIGHT_FT[CreatureSize.MEDIUM]
-
-
-def _stem(name: str | None) -> str:
-    """A name reduced to what two spellings of the same creature share.
-
-    ``"Cultist 1"`` and a token labelled ``"Cultist"`` both become ``cultist``;
-    ``"Mira (ally, Large)"`` and ``"Mira (ally) - Large"`` both ``miraallylarge``.
-
-    Args:
-        name: A combatant name or a token label.
-
-    Returns:
-        Lower-case alphanumerics with any trailing number dropped.
-    """
-    flat = re.sub(r"[^a-z0-9]+", "", (name or "").lower())
-    return re.sub(r"\d+$", "", flat) or flat
 
 
 def _relink_tokens(tokens: list[Token], combatants: list) -> None:
@@ -688,7 +789,10 @@ def get_projection(db: DBSession, session_id: uuid.UUID) -> TableProjection:
             for i in (state.revealed_region_ids or [])
             if isinstance(i, str) and i.startswith("exit:")
         ]
-        tokens = [Token.model_validate(t) for t in (state.tokens or [])]
+        # Plan 153 — a token the players have not been shown is not sent at all.
+        tokens = [
+            Token.model_validate(t) for t in (state.tokens or []) if not table_stage.staged(t)
+        ]
         if state.active_map_id is not None:
             battle_map = BattleMapRepo.get_by_id(db, state.active_map_id)
             if battle_map is not None:
@@ -737,6 +841,11 @@ def get_projection(db: DBSession, session_id: uuid.UUID) -> TableProjection:
     combat_round = int(getattr(game_session, "combat_round", 0) or 0) if game_session else 0
     combatant_monster: dict[str, uuid.UUID | None] = {}
     combatants = SessionCombatantRepo.list_for_session(db, session_id)
+    # Plan 153 — nor is the row such a token stands for: no name in the order,
+    # no glow, no "down" mark, until the DM shows it.
+    if state is not None:
+        unshown = table_stage.unshown_combatants(state.tokens or [], combatants)
+        combatants = [c for c in combatants if str(c.id) not in unshown]
     _relink_tokens(tokens, combatants)
     pc_rows: dict[str, object] = {}
 

@@ -325,6 +325,8 @@ export interface Monster {
   model_url: string | null;
   /** Plan 93 — Obsidian vault path. DM-only; never rendered on a shared surface. */
   dm_note?: string | null;
+  /** Plan 153 — how the DM means to run it. Sent only to someone who may edit the monster. */
+  run_note?: string | null;
 }
 
 export interface RosterEntry {
@@ -524,6 +526,8 @@ export interface TableToken {
   effects?: string[] | null;
   /** Plan 148 — the floor (a battle-map id) this token stands on. DM-side only. */
   floor?: string | null;
+  /** Plan 153 — on the DM's screens only: standing on the map ("held") or not placed yet ("tray"). */
+  stage?: "held" | "tray" | null;
 }
 
 export interface TableStateRead {

@@ -19,10 +19,15 @@ from db.repos.encounter_repo import EncounterRepo
 from db.repos.monster_repo import MonsterRepo
 from domain.encounter import Encounter, EncounterCreate, EncounterUpdate
 from domain.enums import EncounterDifficulty
-from domain.monster import MonsterStatBlock, MonsterStatBlockCreate, MonsterStatBlockUpdate
+from domain.monster import (
+    MonsterStatBlock,
+    MonsterStatBlockCreate,
+    MonsterStatBlockRead,
+    MonsterStatBlockUpdate,
+)
 from integrations.dnd_rules import rulesets
 from integrations.dnd_rules.encounter_math import calculate_difficulty, cr_to_xp
-from services.auth_service import catalog_visible, require_catalog_editor
+from services.auth_service import can_edit_catalog, catalog_visible, require_catalog_editor
 
 MAX_ENCOUNTERS_PER_ADVENTURE = 20
 
@@ -581,6 +586,25 @@ def get_monster(session: Session, monster_id: uuid.UUID) -> MonsterStatBlock:
     if monster is None:
         raise ValueError(f"Monster {monster_id} not found.")
     return monster
+
+
+def monster_read(monster: MonsterStatBlock, viewer: str) -> MonsterStatBlockRead:
+    """A monster as one DM may read it (Plan 153).
+
+    The run note is the author's own plan for the creature: it goes only to
+    someone who may edit the row.
+
+    Args:
+        monster: The stat block.
+        viewer: The DM reading it.
+
+    Returns:
+        The read model, with the run note blanked for anyone else.
+    """
+    read = MonsterStatBlockRead.model_validate(monster)
+    if not can_edit_catalog(monster_owner(monster), viewer):
+        read.run_note = None
+    return read
 
 
 class MonsterInUseError(ValueError):

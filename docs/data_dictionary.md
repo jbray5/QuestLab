@@ -569,3 +569,12 @@ Do not log, export without authorisation, or include in error messages.
 | duels | ix_duels_campaign_id | campaign_id |
 | duels | ix_duels_host_pc_id | host_pc_id |
 | uploads | ix_uploads_owner_email | owner_email |
+
+
+### Waiting tokens and the run note (Plan 153, 0072)
+
+`table_states.tokens[]` gained `stage` (optional): `held` for a token standing on the map on the DM's screens only, `tray` for one not placed yet. A token with a stage is never in the players' projection, and neither is the combat row it stands for (`services/table_stage.py`). While it waits, its `floor` names the one map it was set up on; a map change leaves it where it is. Showing it clears `stage` (and `floor`, on a map without floors).
+
+| Table | Column | Type | Nullable | Notes |
+|---|---|---|---|---|
+| monster_stat_blocks | run_note | VARCHAR(600) | Yes | How the DM means to run the creature. DM-only: the monster reads return it only to someone who may edit the row; on no player surface |
