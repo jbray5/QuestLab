@@ -652,7 +652,8 @@ function hallFloor(map: MapDef): Deck | null {
     const [x, z] = wallPoint({ ...wall, a: wall.a - 1.5, b: wall.b - 1.5 }, (i / 40) * Math.PI * 2);
     pts.push([x / map.w + 0.5, z / map.h + 0.5]);
   }
-  return { pts, h: (map.hollow?.up ?? 0) + 0.04 };
+  // Furniture stands on the boards where there are boards, and on the ground itself where there are none.
+  return { pts, h: (map.hollow?.up ?? 0) + (map.hollow?.boards ? 0.04 : 0) };
 }
 
 /** Every furnished floor on the map. */
