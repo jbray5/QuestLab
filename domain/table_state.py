@@ -99,6 +99,33 @@ class Token(BaseModel):
     # floors, and every token on a map without them). The projection drops
     # tokens that stand on another floor and blanks this field on the rest.
     floor: Optional[str] = PydField(default=None, max_length=40)
+    # Plan 153 — where this token waits before the players are shown it. None =
+    # on the table like any other. "held" = standing on the map, on the DM's
+    # screens only. "tray" = not on the map yet, kept in the DM's tray. A token
+    # with a stage is left out of the projection altogether, and so is the row
+    # it stands for in the turn order (services/table_stage.py). While it waits,
+    # ``floor`` names the one map it was set up on.
+    stage: Optional[str] = PydField(default=None, pattern="^(held|tray)$")
+
+
+class TokensShown(BaseModel):
+    """Which waiting tokens the DM is showing the players (Plan 153).
+
+    With neither field, every token standing on the map that is showing.
+    """
+
+    ids: Optional[list[str]] = PydField(default=None, max_length=200)
+    group: Optional[str] = PydField(default=None, max_length=40)
+
+
+class TokenPlaced(BaseModel):
+    """A token from the DM's tray, dropped onto the map that is showing (Plan 153)."""
+
+    id: str = PydField(min_length=1, max_length=40)
+    x: float = PydField(ge=0, le=50000)
+    y: float = PydField(ge=0, le=50000)
+    # True keeps it on the DM's screens only after it lands.
+    keep_back: bool = False
 
 
 class TableStateUpdate(BaseModel):

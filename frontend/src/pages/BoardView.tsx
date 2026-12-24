@@ -56,6 +56,7 @@ import {
 } from "../components/board/scenePresets";
 import { useEventStream } from "../hooks/useEventStream";
 import { boardIdOf, floorLabel, floorsOf, isOtherFloor, tokensOnFloor } from "../lib/floors";
+import { isHeld, rowsWithTokens, tokensDrawn } from "../lib/staging";
 
 /**
  * BoardView — the DM 3D tabletop page (Plan 44), /sessions/:sessionId/board.
@@ -169,9 +170,16 @@ export default function BoardView() {
   const effectiveGrid: GridKind = gridKind ?? (activeMap?.grid_size && !activeMap.grid_drawn ? "square" : "off");
   // Plan 148 — on a board with floors, only the tokens on the floor the table is on.
   const tokensHere = useMemo(
-    () => tokensOnFloor(state?.tokens ?? [], floorsOf(maps, activeMap), activeMap?.id ?? null),
+    // Plan 153 — less the tray, and less anything set up for a different map.
+    () =>
+      tokensDrawn(
+        tokensOnFloor(state?.tokens ?? [], floorsOf(maps, activeMap), activeMap?.id ?? null),
+        activeMap?.id ?? null,
+      ),
     [state?.tokens, maps, activeMap],
   );
+  /** Plan 153 — standing on this map, on the DM's screens only. */
+  const waitingCount = tokensHere.filter(isHeld).length;
 
   // Weather is SYNCED table state (Plan 46) — the players' views render it.
   const weather = ((state?.weather ?? "none") as WeatherKind) || "none";
@@ -352,7 +360,8 @@ export default function BoardView() {
       );
       return;
     }
-    const existing = new Set(state.tokens.map((t) => t.ref_id).filter(Boolean));
+    // Plan 153 — a token set up ahead of the fight stands for its row by name.
+    const existing = rowsWithTokens(state.tokens, combat.combatants);
     const foes = combat.combatants.filter((c) => !c.character_id && !existing.has(c.id));
     if (foes.length === 0) {
       window.alert("All combat foes are already on the board.");
@@ -982,6 +991,22 @@ export default function BoardView() {
             <button className="btn btn-ghost" style={{ fontSize: "0.72rem" }} onClick={addTorch} disabled={!activeMap} title="A movable point light — select + Del to remove">
               + Torch
             </button>
+            {waitingCount > 0 && (
+              <button
+                className="btn"
+                style={{ fontSize: "0.72rem" }}
+                title="Some tokens here are on your screens only. This puts them all on the players' screens at once"
+                onClick={() => {
+                  if (!sessionId) return;
+                  void tableApi.showWaiting(sessionId).then((fresh) => {
+                    qc.setQueryData<TableStateRead>(stateKey, fresh);
+                    void qc.invalidateQueries({ queryKey: ["board-table", sessionId] });
+                  });
+                }}
+              >
+                Show the players ({waitingCount})
+              </button>
+            )}
             {/* Plan 72 — one click flips a whole hostile group to neutral. */}
             {[...new Set((state?.tokens ?? []).filter((t) => t.kind === "monster" && t.group).map((t) => t.group as string))].map((g) => (
               <button

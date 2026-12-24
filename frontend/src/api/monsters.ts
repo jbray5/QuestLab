@@ -14,7 +14,7 @@ export interface MonsterListParams {
  */
 export type MonsterInput = Omit<
   Monster,
-  "id" | "is_custom" | "created_by_email" | "image_url" | "figure_url" | "model_url" | "dm_note"
+  "id" | "is_custom" | "created_by_email" | "image_url" | "figure_url" | "model_url" | "dm_note" | "run_note"
 > & {
   /** A copy keeps the original's art. */
   image_url?: string | null;

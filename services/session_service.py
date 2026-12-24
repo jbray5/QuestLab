@@ -49,6 +49,7 @@ from integrations.event_bus import (
     publish_table_roll,
     publish_table_updated,
 )
+from services import table_stage
 
 MAX_SESSIONS_PER_ADVENTURE = 20
 
@@ -116,6 +117,8 @@ def _emit_turn_change(
         # Plan 122 — every other player's phone learns who is up, so "Bram is up"
         # is live instead of whatever was true when the page loaded.
         if new:
+            # Plan 153 — unless it is someone the players have not been shown yet.
+            unseen = str(new.id) in table_stage.unshown_for_session(db, session_id)
             for other in SessionCombatantRepo.list_for_session(db, session_id):
                 if other.character_id and other.character_id != new.character_id:
                     publish_pc_turn_changed(
@@ -123,7 +126,7 @@ def _emit_turn_change(
                         active=False,
                         session_id=session_id,
                         round=combat_round,
-                        active_combatant_name=new.name,
+                        active_combatant_name=None if unseen else new.name,
                     )
 
 
@@ -1028,7 +1031,13 @@ def update_combatant(
         attacker = SessionCombatantRepo.get_by_id(db, attacker_id)
         if attacker is not None and attacker.session_id == session_id:
             from_ref = attacker.character_id or attacker.id
-    if update.hp_current is not None and hp_before is not None:
+    # Plan 153 — nothing plays for a creature the players have not been shown, and
+    # a hit from one comes from nowhere they can see.
+    unshown = table_stage.unshown_for_session(db, session_id)
+    fx_on = str(updated.id) not in unshown
+    if attacker_id and str(attacker_id) in unshown:
+        from_ref = None
+    if fx_on and update.hp_current is not None and hp_before is not None:
         delta = update.hp_current - hp_before
         if delta < 0:
             publish_table_fx(
@@ -1048,7 +1057,7 @@ def update_combatant(
                 from_ref=from_ref,
                 flavor=update.hit_flavor,
             )
-    if update.defeated is True and not was_defeated:
+    if fx_on and update.defeated is True and not was_defeated:
         publish_table_fx(session_id, "ko", fx_ref)
     adventure = AdventureRepo.get_by_id(db, game_session.adventure_id)
     campaign_id = adventure.campaign_id if adventure is not None else None

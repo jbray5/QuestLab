@@ -6,6 +6,7 @@ import { sessionsApi } from "../../api/sessions";
 import { tableApi } from "../../api/table";
 import type { BattleMap, PlayerCharacter, TableStateRead, TableToken } from "../../api/types";
 import { floorsOf, tokensOnFloor } from "../../lib/floors";
+import { isHeld, rowsWithTokens, tokensDrawn, trayFor } from "../../lib/staging";
 import type { ScenePreset } from "../board/scenePresets";
 
 export type CanvasMode = "ping" | "place" | "reveal" | "hide";
@@ -67,7 +68,13 @@ export function useTableController(sessionId: string, campaignId: string, party:
   const activeMap: BattleMap | null = peekMap ?? liveMap;
   /** New tokens stand on the floor the DM is looking at. */
   const floorStamp: { floor?: string } = floors.length > 0 && activeMap ? { floor: activeMap.id } : {};
-  const tokensHere = tokensOnFloor(state?.tokens ?? [], floors, activeMap?.id ?? null);
+  // Plan 153 — less the tray, and less anything set up for a different map.
+  const tokensHere = tokensDrawn(tokensOnFloor(state?.tokens ?? [], floors, activeMap?.id ?? null), activeMap?.id ?? null);
+  /** Plan 153 — standing on this map, on the DM's screens only. */
+  const waitingHere = peeking ? [] : tokensHere.filter(isHeld);
+  /** Plan 153 — not placed yet. */
+  const tray = trayFor(state?.tokens ?? [], activeMap?.id ?? null);
+  const [trayPick, setTrayPick] = useState<string | null>(null);
 
   function syncSiblings() {
     void qc.invalidateQueries({ queryKey: ["hud-table", sessionId] });
@@ -237,7 +244,8 @@ export function useTableController(sessionId: string, campaignId: string, party:
     const live = await sessionsApi.getCombatState(sessionId).catch(() => combat);
     if (!live) return;
     qc.setQueryData(["board-combat", sessionId], live);
-    const existingRefs = new Set(state.tokens.map((t) => t.ref_id).filter(Boolean));
+    // Plan 153 — a token set up ahead of the fight stands for its row by name, so it is not made twice.
+    const existingRefs = rowsWithTokens(state.tokens, live.combatants);
     // ref_id = SessionCombatant.id so HP bars + turn glow track monsters too (Plan 44).
     const fresh: TableToken[] = live.combatants
       .filter((c) => !c.character_id && !existingRefs.has(c.id))
@@ -313,7 +321,31 @@ export function useTableController(sessionId: string, campaignId: string, party:
     patchNow({ active_map_id: mapId, tokens: moved });
   }
 
+  /** Plan 153 — take the server's copy after it rewrote the tokens itself. */
+  function takeFresh(fresh: TableStateRead) {
+    qc.setQueryData<TableStateRead>(key, fresh);
+    syncSiblings();
+  }
+  /** Plan 153 — every token waiting on this map appears on the players' screens at once; or just `ids`. */
+  function showWaiting(ids?: string[]) {
+    void tableApi.showWaiting(sessionId, ids).then(takeFresh);
+  }
+  /** Plan 153 — take a token off the players' screens. It stays where it stands, for the DM alone. */
+  function keepBack(tokenId: string) {
+    if (!state || !activeMap) return;
+    patchNow({
+      tokens: state.tokens.map((t) => (t.id === tokenId ? { ...t, stage: "held" as const, floor: activeMap.id } : t)),
+    });
+  }
+
   function onCanvasDown(x: number, y: number) {
+    // Plan 153 — a token picked from the tray lands where the next tap falls.
+    if (trayPick) {
+      const id = trayPick;
+      setTrayPick(null);
+      if (!peeking) void tableApi.placeFromTray(sessionId, id, x, y).then(takeFresh);
+      return;
+    }
     // Plan 148 — pings and fog are for the map the players see. On a floor only
     // the DM is looking at, a tap can still drop a marker.
     if (peeking && mode !== "place") return;
@@ -433,6 +465,12 @@ export function useTableController(sessionId: string, campaignId: string, party:
     sendToFloor,
     applyScene,
     tokensHere,
+    waitingHere,
+    showWaiting,
+    keepBack,
+    tray,
+    trayPick,
+    pickFromTray: setTrayPick,
     mode,
     setMode,
     patchNow,

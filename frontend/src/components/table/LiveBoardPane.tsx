@@ -242,6 +242,17 @@ export default function LiveBoardPane({ sessionId, campaignId, party }: Props) {
             <Hand {...ICO} /> Stand down: {g}
           </button>
         ))}
+        {t.waitingHere.length > 0 && (
+          <button
+            className="btn"
+            style={btn}
+            data-testid="show-waiting"
+            title="Every token with a dashed ring is on your screen only. This puts them all on the players' screens at once"
+            onClick={() => t.showWaiting()}
+          >
+            <Eye {...ICO} /> Show the players ({t.waitingHere.length})
+          </button>
+        )}
         <span style={{ marginLeft: "auto", display: "inline-flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
           <label
             style={{ fontSize: "0.68rem", color: "var(--muted)", display: "flex", gap: 4, alignItems: "center" }}
@@ -517,6 +528,20 @@ export default function LiveBoardPane({ sessionId, campaignId, party }: Props) {
             >
               <span style={{ width: 7, height: 7, borderRadius: "50%", background: DOT[tok.kind] ?? DOT.custom }} />
               {tok.label}
+              {tok.kind !== "pc" && !t.peeking && (
+                <button
+                  onClick={() => (tok.stage ? t.showWaiting([tok.id]) : t.keepBack(tok.id))}
+                  aria-label={tok.stage ? `Show ${tok.label} to the players` : `Take ${tok.label} off the players' screens`}
+                  title={
+                    tok.stage
+                      ? "Only you see this one. Tap to show the players"
+                      : "The players see this one. Tap to take it off their screens (it stays here for you)"
+                  }
+                  style={{ background: "none", border: 0, color: tok.stage ? "var(--accent-text)" : "var(--muted)", cursor: "pointer", padding: 0, lineHeight: 1 }}
+                >
+                  {tok.stage ? <EyeOff {...ICO} /> : <Eye {...ICO} />}
+                </button>
+              )}
               {manyFloors && (
                 <select
                   value=""
@@ -560,6 +585,32 @@ export default function LiveBoardPane({ sessionId, campaignId, party }: Props) {
             );
           })}
       </div>
+
+      {/* Plan 153 — the tray: tokens with no place yet. Pick one, then tap the map. */}
+      {t.tray.length > 0 && (
+        <div
+          data-testid="token-tray"
+          style={{ display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center", fontSize: "0.68rem", color: "var(--muted)" }}
+        >
+          <span title="Not on the map and not on the players' screens. Pick one, then tap the map where it should appear">
+            Tray ({t.tray.length}):
+          </span>
+          {t.tray.map((tok) => (
+            <button
+              key={tok.id}
+              className={t.trayPick === tok.id ? "btn" : "btn btn-ghost"}
+              style={{ ...btn, borderStyle: "dashed" }}
+              aria-pressed={t.trayPick === tok.id}
+              disabled={t.peeking}
+              onClick={() => t.pickFromTray(t.trayPick === tok.id ? null : tok.id)}
+              title="Pick, then tap the map. The players see it from the moment it lands"
+            >
+              <Plus {...ICO} /> {tok.label}
+            </button>
+          ))}
+          {t.trayPick && <span style={{ color: "var(--accent-text)" }}>Now tap the map where it appears.</span>}
+        </div>
+      )}
 
       {/* Size and free-text states (what the rules have no column for), then scenes and the title card. */}
       <div style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>

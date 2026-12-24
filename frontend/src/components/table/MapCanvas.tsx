@@ -555,6 +555,8 @@ export default function MapCanvas({
         const isDefeated = defeatedSet.has(ref);
         const ring = t.color || RING_COLORS[t.kind] || RING_COLORS.custom;
         const selected = editable && selectedTokenId === t.id;
+        // Plan 153 — on the DM's canvas, a token the players have not been shown.
+        const waiting = !!t.stage;
         // Token state FX (Plan 65) — always-visible condition marks.
         const conds = (t.conditions ?? []).map((c) => c.toLowerCase());
         const isProne = conds.includes("prone");
@@ -568,7 +570,7 @@ export default function MapCanvas({
           <g
             key={t.id}
             style={{ cursor: editable ? "grab" : "default" }}
-            opacity={isDefeated ? 0.55 : 1}
+            opacity={isDefeated ? 0.55 : waiting ? 0.6 : 1}
             transform={
               isProne && !isDefeated
                 ? `translate(${t.x} ${t.y}) scale(1 0.68) translate(${-t.x} ${-t.y})`
@@ -584,6 +586,17 @@ export default function MapCanvas({
                 : undefined
             }
           >
+            {waiting && (
+              <circle
+                cx={t.x}
+                cy={t.y}
+                r={r + Math.max(3, r * 0.16)}
+                fill="none"
+                stroke="#efe9d8"
+                strokeWidth={Math.max(1.5, r * 0.08)}
+                strokeDasharray={`${r * 0.2} ${r * 0.2}`}
+              />
+            )}
             {t.concentrating && !isDefeated && (
               <circle
                 cx={t.x}

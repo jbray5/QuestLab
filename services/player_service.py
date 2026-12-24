@@ -368,12 +368,22 @@ def combat_state(db: Session, pc_id: uuid.UUID) -> dict[str, Any]:
 
 
 def _initiative_order(db: Session, game_session: Any, pc_id: uuid.UUID) -> list[dict[str, Any]]:
-    """The running fight's order for a player's phone (Plan 122): names, rolls, sides."""
+    """The running fight's order for a player's phone (Plan 122): names, rolls, sides.
+
+    Plan 153 — a row whose token the players have not been shown is left out.
+    """
     from db.repos.session_repo import SessionCombatantRepo
+    from services import table_stage
 
     sides = {"pc": "party", "monster": "foe"}
+    unshown = table_stage.unshown_for_session(db, game_session.id)
     rows = sorted(
-        SessionCombatantRepo.list_for_session(db, game_session.id), key=lambda c: c.sort_index
+        (
+            c
+            for c in SessionCombatantRepo.list_for_session(db, game_session.id)
+            if str(c.id) not in unshown
+        ),
+        key=lambda c: c.sort_index,
     )
     return [
         {
@@ -425,11 +435,15 @@ def turn_state(db: Session, pc_id: uuid.UUID) -> dict[str, Any]:
                 None,
             )
             if active is not None:
+                from services import table_stage
+
+                # Plan 153 — whoever is up may be someone the players have not seen.
+                unseen = str(active.id) in table_stage.unshown_for_session(db, target.id)
                 return {
                     "active": False,
                     "session_id": str(target.id),
                     "round": target.combat_round,
-                    "active_combatant_name": active.name,
+                    "active_combatant_name": None if unseen else active.name,
                     "order": _initiative_order(db, target, pc_id),
                 }
         return {"active": False}
