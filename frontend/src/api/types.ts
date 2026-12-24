@@ -528,6 +528,8 @@ export interface TableToken {
   floor?: string | null;
   /** Plan 153 — on the DM's screens only: standing on the map ("held") or not placed yet ("tray"). */
   stage?: "held" | "tray" | null;
+  /** Plan 154 — the stat block this token stands for, for its figure before a fight. DM-side only. */
+  monster_id?: string | null;
 }
 
 export interface TableStateRead {

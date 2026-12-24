@@ -494,9 +494,11 @@ def _resolve_figures(
 
     A PC token carries its character's ``model_url`` and a height from its
     race; a monster token, its stat block's ``model_url`` (through the
-    combatant it references) and a height from its size. Resolved on every
-    build, like conditions, so a model set after the token was placed shows
-    up on the next refresh. Tokens with nothing behind them stay bare.
+    combatant it references, or failing that the stat block the token itself
+    names, Plan 154) and a height from its size. Resolved on every build, like
+    conditions, so a model set after the token was placed shows up on the next
+    refresh. Tokens with nothing behind them stay bare. The token's own
+    ``monster_id`` is blanked here: it is the DM's and never sent.
 
     Args:
         db: Active database session.
@@ -507,9 +509,8 @@ def _resolve_figures(
     for token in tokens:
         token.model_url = None
         token.model_height_ft = None
-        if not token.ref_id:
-            continue
-        if token.kind == "pc":
+        named, token.monster_id = token.monster_id, None
+        if token.kind == "pc" and token.ref_id:
             try:
                 pc = CharacterRepo.get_by_id(db, uuid.UUID(token.ref_id))
             except ValueError:
@@ -518,7 +519,12 @@ def _resolve_figures(
                 token.model_url = pc.model_url
                 token.model_height_ft = height_ft_for_race(pc.race)
         elif token.kind in ("monster", "custom"):
-            monster_id = combatant_monster.get(token.ref_id)
+            monster_id = combatant_monster.get(token.ref_id) if token.ref_id else None
+            if monster_id is None and named:
+                try:
+                    monster_id = uuid.UUID(named)
+                except ValueError:
+                    monster_id = None
             if monster_id is None:
                 continue
             if monster_id not in monsters:
