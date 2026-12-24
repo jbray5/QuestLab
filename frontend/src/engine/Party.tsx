@@ -92,7 +92,7 @@ export function Party({
   const chest = (f: Figure) => new THREE.Vector3(f.cell.x, f.cell.y + 0.55 * (f.heightFt / FT_PER_UNIT), f.cell.z);
   // Plan 149 — a map with raised floors: each figure's walk follows the height under its feet.
   const heightAt = useMemo(
-    () => (map.decks?.length || map.spans?.length || map.platforms?.length ? (x: number, z: number) => groundAt(map, x / map.w + 0.5, z / map.h + 0.5) : undefined),
+    () => (map.decks?.length || map.spans?.length || map.platforms?.length || map.rises?.length ? (x: number, z: number) => groundAt(map, x / map.w + 0.5, z / map.h + 0.5) : undefined),
     [map],
   );
   // Everyone looks at whoever is acting.

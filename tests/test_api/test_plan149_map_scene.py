@@ -282,3 +282,53 @@ class TestApi:
         mid = _map(client, cid).json()["id"]
         client.patch(f"/api/sessions/{sid}/table", headers=auth(DM), json={"active_map_id": mid})
         assert client.get(f"/api/table/{sid}").json()["map"]["scene"] is None
+
+
+class TestOpenCountry:
+    """Plan 152: the lie of the land, roads, standing trees, rocks and fences."""
+
+    OPEN = {
+        "surface": "built",
+        "rises": [
+            {"pts": [[0.5, 0.0], [1.0, 0.0], [1.0, 1.0], [0.6, 1.0]], "h": 2.2, "slope": 2.0},
+            {"pts": [[0.0, 0.0], [0.2, 0.0], [0.2, 1.0], [0.0, 1.0]], "h": -1.5},
+        ],
+        "tracks": [{"pts": [[0.4, 0.0], [0.35, 0.5], [0.45, 1.0]], "w": 2.3}],
+        "trees": [{"u": 0.9, "v": 0.1, "r": 0.4, "h": 16}, {"u": 0.05, "v": 0.9}],
+        "rocks": [{"u": 0.7, "v": 0.3, "r": 1.3}, {"u": 0.6, "v": 0.5}],
+        "fences": [{"pts": [[0.25, 0.1], [0.24, 0.3], [0.26, 0.5]], "h": 0.85}],
+    }
+
+    def test_an_outdoor_scene_is_accepted_and_stored_without_defaults(self):
+        stored = MapScene.model_validate(self.OPEN).stored()
+        assert stored["rises"][0]["slope"] == 2.0
+        assert "slope" not in stored["rises"][1]  # 1.5 is the default
+        assert stored["rises"][1]["h"] == -1.5
+        assert stored["tracks"][0]["w"] == 2.3
+        assert stored["trees"][1] == {"u": 0.05, "v": 0.9}
+        assert stored["rocks"][1] == {"u": 0.6, "v": 0.5}
+        assert stored["fences"][0]["pts"][2] == [0.26, 0.5]
+
+    @pytest.mark.parametrize(
+        "part",
+        [
+            {"rises": [{"pts": [[0.1, 0.1], [0.2, 0.2]], "h": 1}]},  # an outline needs three points
+            {"rises": [{"pts": [[0.1, 0.1], [0.2, 0.2], [0.3, 0.1]], "h": 30}]},
+            {"tracks": [{"pts": [[0.1, 0.1]], "w": 2}]},
+            {"tracks": [{"pts": [[0.1, 0.1], [0.2, 0.2]], "w": 40}]},
+            {"trees": [{"u": 1.2, "v": 0.5}]},
+            {"trees": [{"u": 0.5, "v": 0.5, "h": 400}]},
+            {"rocks": [{"u": 0.5, "v": 0.5, "r": 50}]},
+            {"fences": [{"pts": [[0.1, 0.1]], "h": 1}]},
+            {"rocks": [{"u": 0.5, "v": 0.5, "what": "x"}]},  # unknown keys are refused
+        ],
+    )
+    def test_malformed_parts_are_refused(self, part):
+        with pytest.raises(ValidationError):
+            MapScene.model_validate(part)
+
+    def test_lists_are_capped(self):
+        with pytest.raises(ValidationError):
+            MapScene.model_validate({"trees": [{"u": 0.5, "v": 0.5}] * 81})
+        with pytest.raises(ValidationError):
+            MapScene.model_validate({"rocks": [{"u": 0.5, "v": 0.5}] * 61})

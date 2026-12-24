@@ -716,7 +716,7 @@ export default function EngineTable() {
           <QualityContext.Provider value={quality}>
           {/* The warm-up reads the WebGL renderer's own bookkeeping; WebGPU builds its pipelines off the page's thread already. */}
           {!GPU_ASKED && <Warmer />}
-          {!fast && <FpsProbe key={map.id} onSlow={() => { if (!fastChosen.current) setFast(true); }} />}
+          {!fast && <FpsProbe key={`fps:${map.id}`} onSlow={() => { if (!fastChosen.current) setFast(true); }} />}
           <Suspense key={map.id} fallback={null}>
             <MapScene map={map} painted={painted} grid={grid && !map.free} target={dest} darkness={data.darkness} fog={fog} weather={data.weather} onFloorClick={onFloorClick} revealedExits={data.revealed_exits ?? []}>
               {/* The figures are the biggest files. In a boundary of their own the room does not wait on them,

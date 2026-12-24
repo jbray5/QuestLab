@@ -1,4 +1,4 @@
-import type { Canopy, Deck, Dress, Lamp, Limb, MapDef, Span, Trunk } from "./maps";
+import type { Canopy, Deck, Dress, Fence, Lamp, Limb, MapDef, Rise, Rock, Span, Track, Tree, Trunk } from "./maps";
 import { DRESSES } from "./maps";
 
 /**
@@ -72,6 +72,11 @@ export type ScenePatch = Partial<
     | "spans"
     | "limbs"
     | "trunks"
+    | "rises"
+    | "tracks"
+    | "trees"
+    | "rocks"
+    | "fences"
     | "lamps"
     | "canopy"
     | "hollow"
@@ -147,6 +152,27 @@ export function readScene(raw: unknown): ScenePatch | null {
       gapHigh: num(t.gap_high, 0.5, 8) ?? 2,
       boughs: Math.round(num(t.boughs, 0, 16) ?? 7),
     };
+  });
+  out.rises = list<Rise>(raw.rises, 24, (r) => {
+    const pts = outline(r.pts, 3, 64);
+    const h = num(r.h, -4, 12);
+    return pts && h !== null ? { pts, h, slope: num(r.slope, 0.2, 8) ?? 1.5 } : null;
+  });
+  out.tracks = list<Track>(raw.tracks, 6, (t) => {
+    const pts = outline(t.pts, 2, 48);
+    return pts ? { pts, w: num(t.w, 0.5, 8) ?? 2 } : null;
+  });
+  out.trees = list<Tree>(raw.trees, 80, (t) => {
+    const at = uv([t.u, t.v]);
+    return at ? { u: at[0], v: at[1], r: num(t.r, 0.12, 1.5) ?? 0.35, h: num(t.h, 4, 40) ?? 14 } : null;
+  });
+  out.rocks = list<Rock>(raw.rocks, 60, (r) => {
+    const at = uv([r.u, r.v]);
+    return at ? { u: at[0], v: at[1], r: num(r.r, 0.15, 5) ?? 0.5 } : null;
+  });
+  out.fences = list<Fence>(raw.fences, 12, (f) => {
+    const pts = outline(f.pts, 2, 32);
+    return pts ? { pts, h: num(f.h, 0.4, 2.5) ?? 0.9 } : null;
   });
   out.lamps = list<Lamp>(raw.lamps, 24, (l) => {
     const at = uv([l.u, l.v]);

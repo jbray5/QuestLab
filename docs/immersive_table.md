@@ -104,6 +104,26 @@ about it lives in this repo; a DM's layout is the DM's.
 - `?look=<name>` on the link opens on one of the scene's named views.
 - **Flat map** (top right) is the same table as a plain 2D map, at any moment.
 
+### A map of open country (Plan 152)
+
+A scene can also describe ground that is not flat, for a road through a wood or
+over a hill.
+
+- **The lie of the land.** `rises` are outlines that stand above the plain
+  ground (`h`, in squares) or lie below it (a negative `h`), each with a `slope`
+  that says how wide its edge is: narrow is a scarp, wide a gentle rise. The
+  ground, the grass, the plants and the figures all follow it. Steep faces are
+  bare earth.
+- **Roads.** `tracks` are a centre line and a width: pale packed earth with two
+  wheel ruts, and nothing growing on it.
+- **Trees.** `trees` stand on the map itself: a trunk radius and a height. Each
+  is in leaf from its lowest bough up. One that comes between the camera and
+  what it is looking at is cut down to a low stump.
+- **Rocks.** `rocks` are a point and half a width. Small ones are mossed
+  stones; at 0.9 squares and up they are boulders.
+- **Fences.** `fences` are a line of points, a post at each, lashed to the next
+  with two crossed poles.
+
 ### A map that is the inside of one tree
 
 A scene with a `hollow` is not a place with a tree on it: it is a tree.

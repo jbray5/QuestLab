@@ -120,6 +120,51 @@ class SceneLamp(_Part):
     hang: bool = True
 
 
+class SceneRise(_Part):
+    """Ground that stands higher (or lies lower) than the rest: a bank, a knoll, a cutting."""
+
+    pts: list[UV] = Field(min_length=3, max_length=64)
+    # How far it stands above the plain ground, in squares. Below zero it is a hollow.
+    h: float = Field(ge=-4.0, le=12.0)
+    # How wide the slope at its edge is, in squares: narrow is a scarp, wide is a gentle rise.
+    slope: float = Field(default=1.5, ge=0.2, le=8.0)
+
+
+class SceneTrack(_Part):
+    """A road or path: trodden pale earth along a line, with nothing growing on it."""
+
+    pts: list[UV] = Field(min_length=2, max_length=48)
+    # Width in squares.
+    w: float = Field(default=2.0, ge=0.5, le=8.0)
+
+
+class SceneTree(_Part):
+    """An ordinary tree standing on the map: a trunk that rises into the leaves overhead."""
+
+    u: Frac
+    v: Frac
+    # Radius at head height and total height, in squares.
+    r: float = Field(default=0.35, ge=0.12, le=1.5)
+    h: float = Field(default=14.0, ge=4.0, le=40.0)
+
+
+class SceneRock(_Part):
+    """A boulder or a stone, set where the picture has one."""
+
+    u: Frac
+    v: Frac
+    # Half its width, in squares.
+    r: float = Field(default=0.5, ge=0.15, le=5.0)
+
+
+class SceneFence(_Part):
+    """A rough fence: a post at each point, lashed to the next with crossed poles."""
+
+    pts: list[UV] = Field(min_length=2, max_length=32)
+    # Height of the posts, in squares.
+    h: float = Field(default=0.9, ge=0.4, le=2.5)
+
+
 class SceneCanopy(_Part):
     """Leaves overhead, their shade on the ground, and what hangs and falls from them."""
 
@@ -219,6 +264,12 @@ class MapScene(_Part):
     grid_at: Optional[UV] = None
     # Standing trees beyond the picture, to close the view.
     woods: int = Field(default=0, ge=0, le=120)
+    # Open country: the lie of the land, the roads across it, and what stands on it.
+    rises: list[SceneRise] = Field(default_factory=list, max_length=24)
+    tracks: list[SceneTrack] = Field(default_factory=list, max_length=6)
+    trees: list[SceneTree] = Field(default_factory=list, max_length=80)
+    rocks: list[SceneRock] = Field(default_factory=list, max_length=60)
+    fences: list[SceneFence] = Field(default_factory=list, max_length=12)
     decks: list[SceneDeck] = Field(default_factory=list, max_length=40)
     spans: list[SceneSpan] = Field(default_factory=list, max_length=40)
     limbs: list[SceneLimb] = Field(default_factory=list, max_length=80)
