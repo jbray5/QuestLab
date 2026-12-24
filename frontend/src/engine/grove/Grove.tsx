@@ -13,6 +13,7 @@ import { grove } from "./shader";
 import { Timber } from "./Timber";
 import { Trees } from "./Tree";
 import { Plants, Undergrowth } from "./Undergrowth";
+import { Wild } from "./Wild";
 
 /**
  * Everything a map's scene data builds (Plan 149): the ground and what grows
@@ -75,6 +76,7 @@ export function Grove({
       <Timber map={map} painted={!built} onClick={onClick} />
       <Dressing map={map} />
       <Trees map={map} />
+      <Wild map={map} />
       {map.hollow && <GreatWall map={map} hollow={map.hollow} onClick={onClick} />}
       {map.canopy && <CanopyLeaves map={map} canopy={map.canopy} />}
       {!!map.lamps?.length && <Lamps map={map} />}

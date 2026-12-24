@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
 import type { Canopy, MapDef } from "../maps";
-import { insideOutline, toWorld } from "../maps";
+import { insideOutline, landAt, toWorld } from "../maps";
 import { useQuality } from "../quality";
 import { boughHeading, insideWall, outlineCentre, outlineRadius, sunFrom, wallPlan, wallPoint } from "./geom";
 import { shaftTexture, singleLeafTexture, sprayTexture, strandTexture } from "./leafArt";
@@ -114,6 +114,23 @@ function Leaves({ map, canopy, sheet }: { map: MapDef; canopy: Canopy; sheet: TH
         }
       });
     }
+
+    // Each standing tree is in leaf: sprays round its trunk from its lowest bough up.
+    (map.trees ?? []).forEach((t, ti) => {
+      const [tx, tz] = toWorld(map, t.u, t.v);
+      const foot = landAt(map, t.u, t.v);
+      for (let k = 0; k < (fast ? 8 : 16); k++) {
+        const id = ti * 23 + k;
+        const a = rnd(id, 71) * Math.PI * 2;
+        const out = 0.6 + rnd(id, 72) * (2.4 + t.r * 3);
+        const s = 1.8 + rnd(id, 73) * 1.8;
+        dummy.position.set(tx + Math.cos(a) * out, foot + t.h * (0.38 + 0.42 * rnd(id, 74)), tz + Math.sin(a) * out);
+        dummy.rotation.set(-Math.PI / 2 + (rnd(id, 75) - 0.5) * 1.6, rnd(id, 76) * Math.PI * 2, (rnd(id, 77) - 0.5) * 0.9);
+        dummy.scale.set(s, s, s);
+        dummy.updateMatrix();
+        sprayMats[k % 2].push(dummy.matrix.clone());
+      }
+    });
 
     // A strand: a long card hung by its top, in two crossed leaves.
     const strandGeo = new THREE.PlaneGeometry(1, 1, 1, 10);

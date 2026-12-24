@@ -4,7 +4,7 @@ import * as THREE from "three";
 
 import { modelUrl } from "../assets";
 import type { MapDef } from "../maps";
-import { toWorld } from "../maps";
+import { landAt, toWorld } from "../maps";
 import { useQuality } from "../quality";
 import { grassTexture } from "./leafArt";
 import type { GroundPlan } from "./plan";
@@ -92,7 +92,7 @@ function Grass({ map, plan, around }: { map: MapDef; plan: GroundPlan; around: b
         if (clump < 0.16) continue;
         const tall = (0.13 + 0.26 * clump * clump + 0.12 * rnd(k, 5)) * (1 - bare * 1.6) * (out > 0 ? 1.4 : 1);
         if (tall < 0.07) continue;
-        dummy.position.set(x, -0.02, z);
+        dummy.position.set(x, -0.02 + landAt(map, u, v), z);
         dummy.rotation.set(0, rnd(k, 6) * Math.PI, 0);
         dummy.scale.set(0.34 + 0.3 * rnd(k, 7), tall, 0.34 + 0.3 * rnd(k, 7));
         dummy.updateMatrix();
@@ -203,9 +203,13 @@ function useSpots(map: MapDef, plan: GroundPlan, fast: boolean, around: boolean)
       const u = x / map.w + 0.5;
       const v = z / map.h + 0.5;
       if (plan.bare(u, v) > 0.55) return false;
-      for (const t of map.trunks ?? []) {
+      for (const t of [...(map.trunks ?? []), ...(map.trees ?? [])]) {
         const [tx, tz] = toWorld(map, t.u, t.v);
         if (Math.hypot(x - tx, z - tz) < t.r * 1.9) return false;
+      }
+      for (const r of map.rocks ?? []) {
+        const [rx, rz] = toWorld(map, r.u, r.v);
+        if (Math.hypot(x - rx, z - rz) < r.r) return false;
       }
       return true;
     };
@@ -242,7 +246,18 @@ function useSpots(map: MapDef, plan: GroundPlan, fast: boolean, around: boolean)
         ferns.push({ x: tx + Math.sin(a) * d, z: tz + Math.cos(a) * d, turn: rnd(i, 83) * 6.28, scale: 0.9 + rnd(i, 84) * 0.9, kind: i });
       }
     }
-    return { ferns, bushes, sprigs, stones };
+    // A few ferns at the foot of each standing tree.
+    for (const [k, t] of (around ? [] : (map.trees ?? [])).entries()) {
+      const [tx, tz] = toWorld(map, t.u, t.v);
+      for (let i = 0; i < 5; i++) {
+        const a = rnd(i, 85 + k) * Math.PI * 2;
+        const d = t.r * 2.2 + 0.25 + rnd(i, 86 + k) * 0.5;
+        ferns.push({ x: tx + Math.sin(a) * d, z: tz + Math.cos(a) * d, turn: rnd(i, 87 + k) * 6.28, scale: 0.8 + rnd(i, 88 + k) * 0.8, kind: i + k });
+      }
+    }
+    // Everything stands on the land, wherever it rises and falls.
+    const onLand = (list: Spot[]) => (map.rises?.length ? list.map((s) => ({ ...s, y: (s.y ?? 0) + landAt(map, s.x / map.w + 0.5, s.z / map.h + 0.5) })) : list);
+    return { ferns: onLand(ferns), bushes: onLand(bushes), sprigs: onLand(sprigs), stones: onLand(stones) };
   }, [map, plan, fast, around]);
 }
 

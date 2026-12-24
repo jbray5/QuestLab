@@ -139,6 +139,42 @@ export interface Trunk {
   boughs: number;
 }
 
+/** Ground that stands higher (or lies lower) than the rest (Plan 152): a bank, a knoll, a cutting. */
+export interface Rise {
+  pts: [number, number][];
+  /** How far it stands above the plain ground, in world units. Below zero it is a hollow. */
+  h: number;
+  /** How wide the slope at its edge is, in world units. */
+  slope: number;
+}
+
+/** A road or path (Plan 152): its centre line and its width in world units. */
+export interface Track {
+  pts: [number, number][];
+  w: number;
+}
+
+/** An ordinary tree standing on the map (Plan 152): radius at head height and total height, in world units. */
+export interface Tree {
+  u: number;
+  v: number;
+  r: number;
+  h: number;
+}
+
+/** A boulder or a stone (Plan 152): where it sits and half its width, in world units. */
+export interface Rock {
+  u: number;
+  v: number;
+  r: number;
+}
+
+/** A rough fence (Plan 152): a post at each point, and how tall the posts are. */
+export interface Fence {
+  pts: [number, number][];
+  h: number;
+}
+
 /** A small warm light that never casts a shadow (Plan 149). */
 export interface Lamp {
   u: number;
@@ -272,6 +308,12 @@ export interface MapDef {
   spans?: Span[];
   limbs?: Limb[];
   trunks?: Trunk[];
+  /** Open country (Plan 152): the lie of the land, the roads across it, and what stands on it. */
+  rises?: Rise[];
+  tracks?: Track[];
+  trees?: Tree[];
+  rocks?: Rock[];
+  fences?: Fence[];
   lamps?: Lamp[];
   canopy?: Canopy;
   hollow?: Hollow;
@@ -334,15 +376,78 @@ export function spanHeight(s: Span, t: number): number {
   return s.h0 + (s.h1 - s.h0) * t + s.arch * Math.sin(Math.PI * t);
 }
 
+/** How far inside an outline a world point is, in world units: above zero inside, below zero outside. */
+function insideBy(m: MapDef, pts: [number, number][], x: number, z: number): number {
+  let near = Infinity;
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [ax, az] = toWorld(m, pts[i][0], pts[i][1]);
+    const [bx, bz] = toWorld(m, pts[j][0], pts[j][1]);
+    if (az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax) inside = !inside;
+    const dx = bx - ax;
+    const dz = bz - az;
+    const k = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+    near = Math.min(near, Math.hypot(x - (ax + dx * k), z - (az + dz * k)));
+  }
+  return inside ? near : -near;
+}
+
+/** The lie of the land at a world point, worked out from the map's rises. */
+function landFrom(m: MapDef, x: number, z: number): number {
+  let up = 0;
+  let down = 0;
+  for (const r of m.rises ?? []) {
+    const k = clamp((insideBy(m, r.pts, x, z) + r.slope / 2) / r.slope, 0, 1);
+    const y = r.h * k * k * (3 - 2 * k);
+    if (y > up) up = y;
+    if (y < down) down = y;
+  }
+  return up + down;
+}
+
+/** Samples of the land per world unit, each way. */
+const LAND_PER_UNIT = 4;
+const LANDS = new WeakMap<MapDef, { nx: number; nz: number; y: Float32Array }>();
+
+/**
+ * How high the bare ground is at a point on the picture, in world units (Plan 152).
+ *
+ * Zero on a map with no rises. Read from a grid worked out once for the map, so it can be
+ * asked for every blade of grass. Beyond the picture the land carries on at its edge's height.
+ */
+export function landAt(m: MapDef, u: number, v: number): number {
+  if (!m.rises?.length) return 0;
+  let grid = LANDS.get(m);
+  if (!grid) {
+    const nx = Math.max(2, Math.round(m.w * LAND_PER_UNIT) + 1);
+    const nz = Math.max(2, Math.round(m.h * LAND_PER_UNIT) + 1);
+    const y = new Float32Array(nx * nz);
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) y[j * nx + i] = landFrom(m, (i / (nx - 1) - 0.5) * m.w, (j / (nz - 1) - 0.5) * m.h);
+    grid = { nx, nz, y };
+    LANDS.set(m, grid);
+  }
+  // Past the picture's edge the land settles back to the plain, a few squares out.
+  const out = Math.hypot(Math.max(0, Math.abs(u - 0.5) - 0.5) * m.w, Math.max(0, Math.abs(v - 0.5) - 0.5) * m.h);
+  const settle = out <= 4 ? 1 : out >= 22 ? 0 : 1 - ((out - 4) / 18) ** 2 * (3 - (2 * (out - 4)) / 18);
+  const fx = clamp(u, 0, 1) * (grid.nx - 1);
+  const fz = clamp(v, 0, 1) * (grid.nz - 1);
+  const i = Math.min(grid.nx - 2, Math.floor(fx));
+  const j = Math.min(grid.nz - 2, Math.floor(fz));
+  const a = fx - i;
+  const b = fz - j;
+  const at = (ii: number, jj: number) => grid.y[jj * grid.nx + ii];
+  return settle * ((at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b);
+}
+
 /**
  * How high the floor is at a point on the picture, in world units.
  *
- * Zero unless the point is on something raised: a platform, a deck, a ladder
- * or a bridge. Where they overlap the highest wins, so a dais inside a terrace
- * reads correctly and a ladder's top meets its deck.
+ * The lie of the land, unless the point is on something raised above it: a
+ * platform, a deck, a ladder or a bridge. Where they overlap the highest wins,
+ * so a dais inside a terrace reads correctly and a ladder's top meets its deck.
  */
 export function groundAt(m: MapDef, u: number, v: number): number {
-  let y = 0;
+  let y = landAt(m, u, v);
   if (m.hollow?.up) {
     const wall = wallPlan(m);
     const [x, z] = toWorld(m, u, v);

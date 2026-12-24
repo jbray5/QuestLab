@@ -2,7 +2,7 @@ import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 
 import type { MapDef, Trunk } from "../maps";
-import { toWorld } from "../maps";
+import { landAt, toWorld } from "../maps";
 import { usePbr } from "../materials";
 import { useQuality } from "../quality";
 import { at, limbGeometry, mergeGeometries } from "./geom";
@@ -14,8 +14,6 @@ import { moss, noise2, rnd, seeThrough } from "./shader";
  * wood that run across the ground from it; and the trees that stand beyond the
  * map and close the view.
  */
-const AROUND = 96;
-const RINGS = 44;
 const TURNS = 6; // times the bark texture wraps the trunk
 
 /** How far a point on the trunk's skin is from its axis. */
@@ -38,27 +36,27 @@ function angleFrom(a: number, b: number): number {
   return Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 }
 
-function trunkGeometry(t: Trunk, seed: number): THREE.BufferGeometry {
+function trunkGeometry(t: Trunk, seed: number, around = 96, rings = 44, turns = TURNS): THREE.BufferGeometry {
   const pos: number[] = [];
   const uv: number[] = [];
   const idx: number[] = [];
-  const heights = Array.from({ length: RINGS + 1 }, (_, j) => -0.25 + (t.h + 0.25) * Math.pow(j / RINGS, 1.7));
-  for (let j = 0; j <= RINGS; j++) {
+  const heights = Array.from({ length: rings + 1 }, (_, j) => -0.25 + (t.h + 0.25) * Math.pow(j / rings, 1.7));
+  for (let j = 0; j <= rings; j++) {
     const y = heights[j];
-    for (let i = 0; i <= AROUND; i++) {
-      const a = (i / AROUND) * Math.PI * 2;
+    for (let i = 0; i <= around; i++) {
+      const a = (i / around) * Math.PI * 2;
       const r = skin(t, a, Math.max(0, y), seed);
       // 0 faces down the picture (+z); a quarter turn faces right (+x).
       pos.push(Math.sin(a) * r, y, Math.cos(a) * r);
-      uv.push((i / AROUND) * TURNS, y / 2.4);
+      uv.push((i / around) * turns, y / 2.4);
     }
   }
-  const ring = AROUND + 1;
-  for (let j = 0; j < RINGS; j++) {
+  const ring = around + 1;
+  for (let j = 0; j < rings; j++) {
     const yMid = (heights[j] + heights[j + 1]) / 2;
     const half = gapHalf(t, Math.max(0, yMid));
-    for (let i = 0; i < AROUND; i++) {
-      const aMid = ((i + 0.5) / AROUND) * Math.PI * 2;
+    for (let i = 0; i < around; i++) {
+      const aMid = ((i + 0.5) / around) * Math.PI * 2;
       if (half > 0 && angleFrom(aMid, t.gapAt ?? 0) < half) continue;
       const a = j * ring + i;
       const b = a + ring;
@@ -69,8 +67,8 @@ function trunkGeometry(t: Trunk, seed: number): THREE.BufferGeometry {
   const centre = pos.length / 3;
   pos.push(0, t.h + 0.6, 0);
   uv.push(0.5, 0.5);
-  const top = RINGS * ring;
-  for (let i = 0; i < AROUND; i++) idx.push(top + i, top + i + 1, centre);
+  const top = rings * ring;
+  for (let i = 0; i < around; i++) idx.push(top + i, top + i + 1, centre);
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
@@ -78,9 +76,9 @@ function trunkGeometry(t: Trunk, seed: number): THREE.BufferGeometry {
   g.computeVertexNormals();
   // The seam column shares its position with column 0: give both the same normal.
   const n = g.attributes.normal as THREE.BufferAttribute;
-  for (let j = 0; j <= RINGS; j++) {
+  for (let j = 0; j <= rings; j++) {
     const a = j * ring;
-    const b = a + AROUND;
+    const b = a + around;
     const x = n.getX(a) + n.getX(b);
     const y = n.getY(a) + n.getY(b);
     const z = n.getZ(a) + n.getZ(b);
@@ -92,7 +90,7 @@ function trunkGeometry(t: Trunk, seed: number): THREE.BufferGeometry {
 }
 
 /** The thick lip of the doorway, and the boughs. */
-function trunkLimbs(t: Trunk, seed: number): THREE.BufferGeometry | null {
+function trunkLimbs(t: Trunk, seed: number, spread = 1): THREE.BufferGeometry | null {
   const parts: THREE.BufferGeometry[] = [];
   if (t.gapAt !== undefined) {
     const lip: THREE.Vector3[] = [];
@@ -110,7 +108,7 @@ function trunkLimbs(t: Trunk, seed: number): THREE.BufferGeometry | null {
     const a = (i / t.boughs) * Math.PI * 2 + (rnd(i, seed + 11) - 0.5) * 0.7;
     const y0 = t.h * (0.42 + 0.4 * rnd(i, seed + 12));
     const out = (d: number, up: number) => new THREE.Vector3(Math.sin(a + (rnd(i, seed + d) - 0.5) * 0.5) * d, y0 + up, Math.cos(a + (rnd(i, seed + d) - 0.5) * 0.5) * d);
-    const reach = 9 + rnd(i, seed + 13) * 7;
+    const reach = (9 + rnd(i, seed + 13) * 7) * spread;
     parts.push(
       limbGeometry([out(t.r * 0.3, -0.4), out(t.r + 1.2, 0.8), out(reach * 0.45, 2.2), out(reach * 0.75, 3.0), out(reach, 2.4)], t.r * 0.34, 0.07, {
         radial: 9,
@@ -174,7 +172,7 @@ function Limbs({ map }: { map: MapDef }) {
         const r = l.r0 + (l.r1 - l.r0) * (k / (l.pts.length - 1));
         // It dives under and comes up again along its length, and goes to ground at its end.
         const end = k / (l.pts.length - 1);
-        return at(map, u, v, lying ? r * (0.3 - 0.55 * Math.max(0, end - 0.75) * 4) + 0.22 * r * (noise2(u * 23, v * 23, i) - 0.5) : y);
+        return at(map, u, v, lying ? landAt(map, u, v) + r * (0.3 - 0.55 * Math.max(0, end - 0.75) * 4) + 0.22 * r * (noise2(u * 23, v * 23, i) - 0.5) : y);
       });
       return limbGeometry(pts, l.r0 * (lying ? 1.25 : 1), l.r1, { radial: 10, squash: lying ? 0.62 : 1, grain: 1.3, seed: 60 + i, knots: lying ? 0.36 : 0.2, closed: true });
     });
@@ -186,6 +184,45 @@ function Limbs({ map }: { map: MapDef }) {
       seeThrough(moss(new THREE.MeshStandardMaterial({ map: bark.map, normalMap: bark.normalMap, roughnessMap: bark.roughnessMap, normalScale: new THREE.Vector2(1.5, 1.5), roughness: 1, color: "#9d9387" }), 0.62, "#34421a"), {
         above: 4.6,
         size: 4,
+      }),
+    [bark],
+  );
+  useEffect(() => () => geo?.dispose(), [geo]);
+  useEffect(() => () => mat.dispose(), [mat]);
+  if (!geo) return null;
+  return <mesh geometry={geo} material={mat} castShadow receiveShadow />;
+}
+
+/**
+ * The ordinary trees that stand on the map (Plan 152): each a lighter cut of the great trunk, with a few
+ * boughs, rising into the leaves overhead. All of them are one piece of bark and one draw.
+ */
+function Standing({ map }: { map: MapDef }) {
+  const bark = usePbr("bark", [1, 1]);
+  const geo = useMemo(() => {
+    const parts: THREE.BufferGeometry[] = [];
+    (map.trees ?? []).forEach((tree, i) => {
+      const t: Trunk = { u: tree.u, v: tree.v, r: tree.r, h: tree.h, gapWide: 0, gapHigh: 0, boughs: 3 + Math.floor(rnd(i, 41) * 3) };
+      const [x, z] = toWorld(map, tree.u, tree.v);
+      const y = landAt(map, tree.u, tree.v);
+      const turn = rnd(i, 42) * Math.PI * 2;
+      const shell = trunkGeometry(t, 100 + i, 22, 16, Math.max(1, Math.round(tree.r * 2.8)));
+      const limbs = trunkLimbs(t, 100 + i, Math.min(1, 0.3 + tree.r * 0.5));
+      for (const g of limbs ? [shell, limbs] : [shell]) {
+        g.rotateY(turn);
+        g.translate(x, y, z);
+        parts.push(g);
+      }
+    });
+    return parts.length ? mergeGeometries(parts) : null;
+  }, [map]);
+  const mat = useMemo(
+    () =>
+      seeThrough(moss(new THREE.MeshStandardMaterial({ map: bark.map, normalMap: bark.normalMap, roughnessMap: bark.roughnessMap, normalScale: new THREE.Vector2(1.6, 1.6), roughness: 1, side: THREE.DoubleSide, color: "#a89f93" }), 0.5), {
+        // A tree in the camera's way is cut down to its stump, so the road behind it can be seen.
+        above: 0.25,
+        size: 1.5,
+        crisp: true,
       }),
     [bark],
   );
@@ -254,6 +291,7 @@ export function Trees({ map }: { map: MapDef }) {
         <GreatTrunk key={i} map={map} trunk={t} index={i} />
       ))}
       {!!map.limbs?.length && <Limbs map={map} />}
+      {!!map.trees?.length && <Standing map={map} />}
       {!!map.woods && <Woods map={map} count={map.woods} />}
     </>
   );

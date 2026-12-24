@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import * as THREE from "three";
 
-import type { MapDef } from "../maps";
+import type { MapDef, Track } from "../maps";
+import { landAt, toWorld } from "../maps";
 import { wallPlan, wallPoint } from "./geom";
 import { noiseOver } from "./shader";
 
@@ -13,9 +14,9 @@ import { noiseOver } from "./shader";
  * it is green, grass and bushes grow. Both the ground's shader and whatever is
  * planted on it read the same plan, so the grass stops where the earth starts.
  *
- * The mask's three channels: red is how much bare earth, green is a slow
+ * The mask's channels: red is how much bare earth, green is a slow
  * light-and-dark drift that breaks the tiling, blue is the shade under things
- * that stand over the ground.
+ * that stand over the ground, and alpha is how much of a road runs there.
  */
 const MASK = 512;
 
@@ -25,6 +26,38 @@ export interface GroundPlan {
   bare: (u: number, v: number) => number;
   /** How leafy the picture is at a point, 0 to 1: where bushes belong. Zero until the picture has been read. */
   leafy: (u: number, v: number) => number;
+  /** How much of a road runs through a point, 0 to 1. */
+  road: (u: number, v: number) => number;
+}
+
+/** Lay a road into a float field: full on its bed, a little less in its two wheel ruts, ragged at its edge. */
+function layTrack(field: Float32Array, mw: number, mh: number, map: MapDef, t: Track): void {
+  const pts = t.pts.map(([u, v]) => toWorld(map, u, v));
+  const rough = noiseOver(31, map.w * 0.9, map.h * 0.9);
+  const reach = t.w / 2 + 0.6;
+  const x0 = Math.min(...pts.map((p) => p[0])) - reach;
+  const x1 = Math.max(...pts.map((p) => p[0])) + reach;
+  const z0 = Math.min(...pts.map((p) => p[1])) - reach;
+  const z1 = Math.max(...pts.map((p) => p[1])) + reach;
+  for (let y = Math.max(0, Math.floor((z0 / map.h + 0.5) * mh)); y <= Math.min(mh - 1, Math.ceil((z1 / map.h + 0.5) * mh)); y++) {
+    for (let x = Math.max(0, Math.floor((x0 / map.w + 0.5) * mw)); x <= Math.min(mw - 1, Math.ceil((x1 / map.w + 0.5) * mw)); x++) {
+      const wx = (x / mw - 0.5) * map.w;
+      const wz = (y / mh - 0.5) * map.h;
+      let d = Infinity;
+      for (let i = 1; i < pts.length; i++) {
+        const [ax, az] = pts[i - 1];
+        const dx = pts[i][0] - ax;
+        const dz = pts[i][1] - az;
+        const k = Math.min(1, Math.max(0, ((wx - ax) * dx + (wz - az) * dz) / (dx * dx + dz * dz || 1)));
+        d = Math.min(d, Math.hypot(wx - (ax + dx * k), wz - (az + dz * k)));
+      }
+      const edge = t.w / 2 + (rough(wx * 0.9, wz * 0.9) - 0.5) * 0.7;
+      const bed = Math.min(1, Math.max(0, (edge - d) / 0.4));
+      const rut = Math.abs(d - t.w * 0.27) < 0.09 ? 0.62 : 1;
+      const i = y * mw + x;
+      field[i] = Math.max(field[i], bed * rut);
+    }
+  }
 }
 
 /** One blur pass over a float field, in place. */
@@ -77,6 +110,8 @@ function buildPlan(map: MapDef, plan: Uint8ClampedArray | null, mw: number, mh: 
   const earth = new Float32Array(mw * mh);
   const shade = new Float32Array(mw * mh);
   const leaf = new Float32Array(mw * mh);
+  const road = new Float32Array(mw * mh);
+  for (const t of map.tracks ?? []) layTrack(road, mw, mh, map, t);
   const [e0, f0, e1, f1] = map.edge ?? [0, 0, 1, 1];
   const over = (seed: number, f: number) => noiseOver(seed, (map.w / 2) * f, (map.h / 2) * f);
   const [n1, n2, n5, n6] = [over(1, 0.55), over(2, 1.7), over(5, 0.16), over(6, 0.5)];
@@ -103,6 +138,15 @@ function buildPlan(map: MapDef, plan: Uint8ClampedArray | null, mw: number, mh: 
       const inset = Math.min(u - e0, e1 - u, v - f0, f1 - v);
       const inside = Math.min(1, Math.max(0, inset / 0.07));
       earth[y * mw + x] = open * (0.35 + 0.65 * patchy) * inside;
+      // Nothing holds on a steep bank, and nothing grows in a road.
+      if (map.rises?.length) {
+        const steep = Math.hypot(landAt(map, u + 0.3 / map.w, v) - landAt(map, u - 0.3 / map.w, v), landAt(map, u, v + 0.3 / map.h) - landAt(map, u, v - 0.3 / map.h)) / 0.6;
+        const scarp = Math.min(1, Math.max(0, (steep - 0.45) / 0.5));
+        earth[y * mw + x] = Math.max(earth[y * mw + x], scarp * (0.55 + 0.45 * patchy));
+        // A bank's bare face is drier and paler than the earth under the trees: halfway to the road's dust.
+        road[y * mw + x] = Math.max(road[y * mw + x], scarp * 0.52);
+      }
+      earth[y * mw + x] = Math.max(earth[y * mw + x], road[y * mw + x]);
     }
   }
   // Under a raised floor nothing grows and little light falls.
@@ -125,12 +169,13 @@ function buildPlan(map: MapDef, plan: Uint8ClampedArray | null, mw: number, mh: 
     fillOutline(earth, mw, mh, ring, 1);
     fillOutline(shade, mw, mh, ring, 0.7);
   }
-  for (const t of map.trunks ?? []) {
+  for (const t of [...(map.trunks ?? []), ...(map.trees ?? [])]) {
     const n = 20;
     const ring: [number, number][] = [];
+    const foot = Math.max(0.6, t.r * 1.5);
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2;
-      ring.push([t.u + (Math.sin(a) * t.r * 1.5) / map.w, t.v + (Math.cos(a) * t.r * 1.5) / map.h]);
+      ring.push([t.u + (Math.sin(a) * foot) / map.w, t.v + (Math.cos(a) * foot) / map.h]);
     }
     fillOutline(earth, mw, mh, ring, 0.9);
     fillOutline(shade, mw, mh, ring, 0.55);
@@ -149,7 +194,7 @@ function buildPlan(map: MapDef, plan: Uint8ClampedArray | null, mw: number, mh: 
       data[o] = Math.round(Math.min(1, earth[i]) * 255);
       data[o + 1] = Math.round((n5(wx * 0.16, wz * 0.16) * 0.65 + n6(wx * 0.5, wz * 0.5) * 0.35) * 255);
       data[o + 2] = Math.round(Math.min(1, shade[i]) * 255);
-      data[o + 3] = 255;
+      data[o + 3] = Math.round(road[i] * 255);
     }
   }
   const tex = new THREE.DataTexture(data, mw, mh, THREE.RGBAFormat);
@@ -161,7 +206,7 @@ function buildPlan(map: MapDef, plan: Uint8ClampedArray | null, mw: number, mh: 
     if (u < 0 || u > 1 || v < 0 || v > 1) return 0;
     return field[Math.min(mh - 1, Math.floor(v * mh)) * mw + Math.min(mw - 1, Math.floor(u * mw))];
   };
-  return { mask: tex, bare: read(earth), leafy: read(leaf) };
+  return { mask: tex, bare: read(earth), leafy: read(leaf), road: read(road) };
 }
 
 /** The picture's pixels at mask size. Rejects when the picture cannot be read (no CORS, no file). */
