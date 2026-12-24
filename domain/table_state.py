@@ -106,6 +106,11 @@ class Token(BaseModel):
     # it stands for in the turn order (services/table_stage.py). While it waits,
     # ``floor`` names the one map it was set up on.
     stage: Optional[str] = PydField(default=None, pattern="^(held|tray)$")
+    # Plan 154 — the stat block this token stands for, set by the DM's side when
+    # the token is made ahead of any fight. It gives the token its figure and
+    # art before a combat row does. DM-side: the projection uses it and then
+    # blanks it, so a player's screen never holds a stat block's id.
+    monster_id: Optional[str] = PydField(default=None, max_length=40)
 
 
 class TokensShown(BaseModel):

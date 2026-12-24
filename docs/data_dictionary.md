@@ -573,7 +573,7 @@ Do not log, export without authorisation, or include in error messages.
 
 ### Waiting tokens and the run note (Plan 153, 0072)
 
-`table_states.tokens[]` gained `stage` (optional): `held` for a token standing on the map on the DM's screens only, `tray` for one not placed yet. A token with a stage is never in the players' projection, and neither is the combat row it stands for (`services/table_stage.py`). While it waits, its `floor` names the one map it was set up on; a map change leaves it where it is. Showing it clears `stage` (and `floor`, on a map without floors).
+`table_states.tokens[]` gained `stage` (optional): `held` for a token standing on the map on the DM's screens only, `tray` for one not placed yet. A token with a stage is never in the players' projection, and neither is the combat row it stands for (`services/table_stage.py`). While it waits, its `floor` names the one map it was set up on; a map change leaves it where it is. Showing it clears `stage` (and `floor`, on a map without floors). Plan 154: `tokens[]` also gained `monster_id` (optional): the stat block a token stands for, which gives it its figure and art before a combat row does. DM-side: the projection always sends it as null.
 
 | Table | Column | Type | Nullable | Notes |
 |---|---|---|---|---|
