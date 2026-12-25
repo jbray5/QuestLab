@@ -119,6 +119,10 @@ over a hill.
 - **Trees.** `trees` stand on the map itself: a trunk radius and a height. Each
   is in leaf from its lowest bough up. One that comes between the camera and
   what it is looking at is cut down to a low stump.
+  The bark goes round a trunk about seven times for each square of its radius
+  (`wraps` in `Standing`, `engine/grove/Tree.tsx`) and each tree leans a little;
+  the leaves are forty small sprays a tree, widest a little over half way up
+  (`Leaves`, `engine/grove/Canopy.tsx`) (Plan 159).
 - **Rocks.** `rocks` are a point and half a width. Small ones are mossed
   stones; at 0.9 squares and up they are boulders.
 - **Fences.** `fences` are a line of points, a post at each, lashed to the next

@@ -36,7 +36,7 @@ function angleFrom(a: number, b: number): number {
   return Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 }
 
-function trunkGeometry(t: Trunk, seed: number, around = 96, rings = 44, turns = TURNS): THREE.BufferGeometry {
+function trunkGeometry(t: Trunk, seed: number, around = 96, rings = 44, turns = TURNS, tall = 2.4): THREE.BufferGeometry {
   const pos: number[] = [];
   const uv: number[] = [];
   const idx: number[] = [];
@@ -48,7 +48,7 @@ function trunkGeometry(t: Trunk, seed: number, around = 96, rings = 44, turns = 
       const r = skin(t, a, Math.max(0, y), seed);
       // 0 faces down the picture (+z); a quarter turn faces right (+x).
       pos.push(Math.sin(a) * r, y, Math.cos(a) * r);
-      uv.push((i / around) * turns, y / 2.4);
+      uv.push((i / around) * turns, y / tall);
     }
   }
   const ring = around + 1;
@@ -206,9 +206,17 @@ function Standing({ map }: { map: MapDef }) {
       const [x, z] = toWorld(map, tree.u, tree.v);
       const y = landAt(map, tree.u, tree.v);
       const turn = rnd(i, 42) * Math.PI * 2;
-      const shell = trunkGeometry(t, 100 + i, 22, 16, Math.max(1, Math.round(tree.r * 2.8)));
+      // The bark is cut for a trunk rooms wide: on an ordinary tree it goes round several times and
+      // runs shorter, so its plates come out the width of a hand and not of a door.
+      const wraps = Math.max(2, Math.round(tree.r * 7));
+      const shell = trunkGeometry(t, 100 + i, 22, 16, wraps, (Math.PI * 2 * tree.r) / wraps);
       const limbs = trunkLimbs(t, 100 + i, Math.min(1, 0.3 + tree.r * 0.5));
+      // No tree stands quite straight.
+      const lean = 0.035 * rnd(i, 43);
+      const leanTo = rnd(i, 44) * Math.PI * 2;
       for (const g of limbs ? [shell, limbs] : [shell]) {
+        g.rotateX(lean);
+        g.rotateY(leanTo);
         g.rotateY(turn);
         g.translate(x, y, z);
         parts.push(g);
@@ -218,7 +226,7 @@ function Standing({ map }: { map: MapDef }) {
   }, [map]);
   const mat = useMemo(
     () =>
-      seeThrough(moss(new THREE.MeshStandardMaterial({ map: bark.map, normalMap: bark.normalMap, roughnessMap: bark.roughnessMap, normalScale: new THREE.Vector2(1.6, 1.6), roughness: 1, side: THREE.DoubleSide, color: "#a89f93" }), 0.5), {
+      seeThrough(moss(new THREE.MeshStandardMaterial({ map: bark.map, normalMap: bark.normalMap, roughnessMap: bark.roughnessMap, normalScale: new THREE.Vector2(1.6, 1.6), roughness: 1, side: THREE.DoubleSide, color: "#a89f93" }), 0.2), {
         // A tree in the camera's way is cut down to its stump, so the road behind it can be seen.
         above: 0.25,
         size: 1.5,
