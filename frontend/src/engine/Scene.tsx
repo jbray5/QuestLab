@@ -90,7 +90,18 @@ export function MapScene({
   const click = onFloorClick ?? (() => {});
   // Plan 149 — a map with scene data can stand on a built forest floor; `painted` asks for its picture instead.
   const built = map.surface === "built" && !painted;
-  const grown = !!(map.decks?.length || map.spans?.length || map.trunks?.length || map.limbs?.length || map.canopy || map.woods || map.lamps?.length);
+  const grown = !!(
+    map.decks?.length ||
+    map.spans?.length ||
+    map.trunks?.length ||
+    map.limbs?.length ||
+    map.canopy ||
+    map.woods ||
+    map.lamps?.length ||
+    map.rocks?.length ||
+    map.trees?.length ||
+    map.fences?.length
+  );
   const usePicture = (painted || map.painted) && !!map.url;
   // A day map whose scene asks for it runs the whole day on the darkness dial: gold, dusk, moonlight.
   const dusk = day && grown && !!map.dusk;
