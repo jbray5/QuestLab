@@ -144,6 +144,20 @@ the ground, or one walled in by cliffs.
   drops to a low rim, with its plan dark on the floor. The roof shows only from
   under it, and lifts away as the camera climbs past the top of the walls.
 
+### Scanned furniture (Plan 158)
+
+Barrels, crates, chests, stools, tables and benches on a built floor are Poly Haven scans
+(CC0), packed small and served from `frontend/public/engine/models/`. To add one:
+
+1. Add its Poly Haven id to `MODELS` in `tools/props/pack_props.py` with the share of triangles
+   to keep and its texture size, and run `python tools/props/pack_props.py <id>` from the repo
+   root (`npm install` in `tools/figures` once, for `gltf-transform`). Keep the file under
+   500 KB.
+2. In `engine/grove/Dressing.tsx`, return `S("<id>", sx, sy, sz, yaw)` from the piece. The
+   three scales stretch the scan (its own size is in metres, printed by
+   `gltf-transform inspect`) to the size the piece is written to; keep a top's height where
+   the things stood on it expect it.
+
 ### The last passes (Plan 157)
 
 After the scene is drawn the frame goes through `engine/Post.tsx`, in this order: ambient
