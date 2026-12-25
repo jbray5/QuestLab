@@ -144,6 +144,26 @@ the ground, or one walled in by cliffs.
   drops to a low rim, with its plan dark on the floor. The roof shows only from
   under it, and lifts away as the camera climbs past the top of the walls.
 
+### The last passes (Plan 157)
+
+After the scene is drawn the frame goes through `engine/Post.tsx`, in this order: ambient
+occlusion, light in the air, bloom, the focus pull, the film curve, the grade, the vignette,
+anti-aliasing, grain.
+
+- **The film curve** (`engine/Film.tsx`) folds over what is brighter than the screen can show
+  instead of cutting it off. Nothing under 0.76 of full white is touched, so a change to it
+  cannot darken a night map. If lamps start to look like flat patches again, check that
+  `<Film />` is still in the stack: the renderer's own `toneMapping` setting does nothing
+  under the post stack.
+- **Light in the air** (`engine/Shafts.tsx`) reads the sun's shadow map. It is on for a scene
+  that runs the day on the darkness dial and has leaves overhead, and off in fast mode. Its
+  strength is the `shafts` number `EngineTable` hands to `Post`.
+- **Shadows are drawn once a frame** (`ShadowsOnce` in `Post.tsx`). The renderer's
+  `shadowMap.autoUpdate` is off while the post stack is mounted and each frame asks for one
+  update. Anything new that draws the scene a second time in a frame gets the same maps, not
+  fresh ones. The warm-up holds them through `shadowHold` (`engine/warming.ts`) while shaders
+  build.
+
 ### A map that is the inside of one tree
 
 A scene with a `hollow` is not a place with a tree on it: it is a tree.
