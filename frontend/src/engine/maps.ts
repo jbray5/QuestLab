@@ -232,6 +232,23 @@ export interface Canopy {
   leaf?: string;
 }
 
+/**
+ * The rock a place is cut from (Plan 156): a plan of where it stands, laid over the whole
+ * picture, with a wall at its edge and, when it has one, a roof over the open ground.
+ */
+export interface Bedrock {
+  /** The plan's size in cells, and how much rock is in each (0 open, 1 solid), row by row. */
+  cols: number;
+  rows: number;
+  cells: Float32Array;
+  /** How high the rock stands, in world units. */
+  h: number;
+  /** The roof's height at its highest. Left out, the place is open to the sky. */
+  roof?: number;
+  /** The part of the picture that is roofed, as an outline. Left out, all of it is. */
+  under?: [number, number][];
+}
+
 export interface MapDef {
   id: string;
   name: string;
@@ -317,6 +334,7 @@ export interface MapDef {
   lamps?: Lamp[];
   canopy?: Canopy;
   hollow?: Hollow;
+  bedrock?: Bedrock;
   /** The part of the picture that is map, [u0, v0, u1, v1]; outside it the picture fades into ground. */
   edge?: [number, number, number, number];
   groundTint?: string;

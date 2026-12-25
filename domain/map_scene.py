@@ -229,6 +229,35 @@ class SceneHollow(_Part):
     dress: Optional[Dress] = None
 
 
+class SceneBedrock(_Part):
+    """The rock a place is cut from: it stands where the plan says, walled at its edge.
+
+    The plan covers the whole picture: one line of text for each row down it, one character
+    for each cell across. A character is a hex digit, from 0 for open ground to f for rock.
+    """
+
+    rows: list[Annotated[str, Field(pattern=r"^[0-9a-f]{2,160}$")]] = Field(
+        min_length=2, max_length=200
+    )
+    # How high the rock stands, in squares.
+    h: float = Field(default=3.0, ge=0.5, le=12.0)
+    # A roof over the open ground, this high at its highest, in squares. It shows from under
+    # it and never from over it, so the table can always be looked down on.
+    roof: Optional[float] = Field(default=None, ge=1.0, le=40.0)
+    # The part of the picture that is roofed, as an outline. Left out, all of it is.
+    under: list[UV] = Field(default_factory=list, max_length=64)
+
+    @model_validator(mode="after")
+    def _plan_is_a_grid(self) -> "SceneBedrock":
+        if len({len(row) for row in self.rows}) != 1:
+            raise ValueError("every row of the plan is the same length")
+        if self.roof is not None and self.roof < self.h:
+            raise ValueError("the roof is at least as high as the rock")
+        if 0 < len(self.under) < 3:
+            raise ValueError("an outline has at least three points")
+        return self
+
+
 class SceneView(_Part):
     """A camera position: the point it looks at, and where it stands relative to that point."""
 
@@ -277,6 +306,7 @@ class MapScene(_Part):
     lamps: list[SceneLamp] = Field(default_factory=list, max_length=24)
     canopy: Optional[SceneCanopy] = None
     hollow: Optional[SceneHollow] = None
+    bedrock: Optional[SceneBedrock] = None
     view: Optional[SceneView] = None
     views: dict[str, SceneView] = Field(default_factory=dict)
     # The camera comes down through the leaves when the map first opens.
