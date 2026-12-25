@@ -100,7 +100,8 @@ export function MapScene({
     map.lamps?.length ||
     map.rocks?.length ||
     map.trees?.length ||
-    map.fences?.length
+    map.fences?.length ||
+    map.bedrock
   );
   const usePicture = (painted || map.painted) && !!map.url;
   // A day map whose scene asks for it runs the whole day on the darkness dial: gold, dusk, moonlight.

@@ -1,4 +1,4 @@
-import type { Canopy, Deck, Dress, Fence, Lamp, Limb, MapDef, Rise, Rock, Span, Track, Tree, Trunk } from "./maps";
+import type { Bedrock, Canopy, Deck, Dress, Fence, Lamp, Limb, MapDef, Rise, Rock, Span, Track, Tree, Trunk } from "./maps";
 import { DRESSES } from "./maps";
 
 /**
@@ -53,6 +53,31 @@ function view(v: unknown): { at: [number, number]; eye: [number, number, number]
   return at && x !== null && y !== null && z !== null ? { at, eye: [x, y, z] } : null;
 }
 
+/** Read a plan of rock: rows of hex digits, all one length. Anything else is no plan. */
+function bedrock(v: unknown): Bedrock | undefined {
+  if (!isObj(v) || !Array.isArray(v.rows)) return undefined;
+  const rows = v.rows.slice(0, 200);
+  const cols = typeof rows[0] === "string" ? rows[0].length : 0;
+  if (rows.length < 2 || cols < 2 || cols > 160) return undefined;
+  const cells = new Float32Array(cols * rows.length);
+  for (let r = 0; r < rows.length; r++) {
+    const row = rows[r];
+    if (typeof row !== "string" || row.length !== cols) return undefined;
+    for (let c = 0; c < cols; c++) {
+      const digit = parseInt(row[c], 16);
+      if (Number.isNaN(digit)) return undefined;
+      cells[r * cols + c] = digit / 15;
+    }
+  }
+  const h = num(v.h, 0.5, 12) ?? 3;
+  const roof = num(v.roof, 1, 40);
+  const out: Bedrock = { cols, rows: rows.length, cells, h };
+  if (roof !== null) out.roof = Math.max(roof, h);
+  const under = outline(v.under, 3, 64);
+  if (under) out.under = under;
+  return out;
+}
+
 /** The parts of a map definition a stored scene may set. */
 export type ScenePatch = Partial<
   Pick<
@@ -80,6 +105,7 @@ export type ScenePatch = Partial<
     | "lamps"
     | "canopy"
     | "hollow"
+    | "bedrock"
     | "look"
     | "eye"
     | "looks"
@@ -222,6 +248,7 @@ export function readScene(raw: unknown): ScenePatch | null {
       dress: (DRESSES as readonly unknown[]).includes(h.dress) ? (h.dress as Dress) : undefined,
     };
   }
+  out.bedrock = bedrock(raw.bedrock);
   const home = view(raw.view);
   if (home) {
     out.look = home.at;

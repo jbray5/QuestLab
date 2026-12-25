@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import * as THREE from "three";
 
 import type { MapDef } from "../maps";
+import { Bedrock } from "./Bedrock";
 import { CanopyLeaves } from "./Canopy";
 import { Dressing } from "./Dressing";
 import { GreatWall } from "./Hollow";
@@ -77,6 +78,7 @@ export function Grove({
       <Dressing map={map} />
       <Trees map={map} />
       <Wild map={map} />
+      {map.bedrock && <Bedrock map={map} bedrock={map.bedrock} />}
       {map.hollow && <GreatWall map={map} hollow={map.hollow} onClick={onClick} />}
       {map.canopy && <CanopyLeaves map={map} canopy={map.canopy} />}
       {!!map.lamps?.length && <Lamps map={map} />}

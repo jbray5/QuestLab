@@ -124,6 +124,26 @@ over a hill.
 - **Fences.** `fences` are a line of points, a post at each, lashed to the next
   with two crossed poles.
 
+### A map cut from rock (Plan 156)
+
+A scene with a `bedrock` stands rock up round the open ground: for a map under
+the ground, or one walled in by cliffs.
+
+- **The plan.** `rows` is a coarse grid over the whole picture, one line of text
+  for each row and one hex digit for each cell: `0` open ground, `f` solid rock,
+  the digits between for a cell that is part of each. Two cells to the square is
+  plenty. The table smooths it, so the walls come out as curves, not steps.
+- **Walls.** Rock stands `h` squares high wherever the plan says, with a wall at
+  its edge: a foot that runs out onto the floor and a face that swells. Rock
+  that runs off the picture carries on three squares past it.
+- **A roof.** `roof` is its height at its highest. It springs from the top of
+  the walls and climbs with the distance from them, so a passage is low and a
+  wide room is high. `under` is an outline of the part that is roofed; left
+  out, all of it is.
+- **It is cut like a model.** Rock between the camera and what it is looking at
+  drops to a low rim, with its plan dark on the floor. The roof shows only from
+  under it, and lifts away as the camera climbs past the top of the walls.
+
 ### A map that is the inside of one tree
 
 A scene with a `hollow` is not a place with a tree on it: it is a tree.
