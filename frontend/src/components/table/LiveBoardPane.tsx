@@ -31,6 +31,7 @@ import FogAreaChips from "./FogAreaChips";
 import MapCanvas from "./MapCanvas";
 import TokenStates from "./TokenStates";
 import { useTableController } from "./useTableController";
+import { LampLighter } from "./LampLighter";
 
 /**
  * LiveBoardPane — the projected table, driven inline from the HUD (Plan 75).
@@ -266,6 +267,7 @@ export default function LiveBoardPane({ sessionId, campaignId, party }: Props) {
               <CloudFog {...ICO} /> Hide all ({revealedCount})
             </button>
           )}
+          {t.lampWaits && <LampLighter glow={t.lampGlow} onSet={t.setLampGlow} />}
           <label
             style={{ display: "flex", alignItems: "center", gap: 4, fontSize: "0.66rem", color: "var(--muted)" }}
             title="Darkness — the lantern clock"

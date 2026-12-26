@@ -221,6 +221,25 @@ A scene with a `hollow` is not a place with a tree on it: it is a tree.
   and nothing growing, its lamps burn at full, and a woven wall has earth
   standing behind the stems.
 
+### Lamps the DM lights, and lamps that throw shadows (Plan 160)
+
+- **A lamp that starts dark.** A scene lamp with `unlit: true` gives no light when the map
+  opens: no flame, no glow, dark glass. On the HUD's Live tab (and the table console) a row
+  named **Lamp** appears next to the darkness dial whenever the map the players see has one.
+  The dark dot puts it out; each coloured dot lights it in that colour or pair of colours,
+  and it comes up over a couple of seconds on every screen. Picking another colour turns it
+  from the one to the other. The colours on offer are a fixed short list in
+  `components/table/LampLighter.tsx`, the same for every map.
+- **What the players are sent.** The light is table state (`table_states.lamp_glow`, by map),
+  not scene data. Until the DM lights the lamp the projection's `lamp_glow` is null, and an
+  unlit lamp should carry no `colour` or `second` in the scene. Each map keeps its own: change
+  floor and come back, and the lamp is as it was left.
+- **Shadows from a great lamp.** A lamp of `scale` 1.5 or more under a roof also lights the
+  floor through a second light that casts shadows, so its own frame and whatever stands round
+  it throw long shadows across the floor. It is a spot light aimed straight at the floor:
+  three's soft shadow maps (VSM, which the table uses) do not work for a light that shines
+  every way. Off in fast mode. See `engine/grove/Lamps.tsx`.
+
 ### A flat picture from a built scene
 
 A floor that only exists as a scene still needs a picture for the 2D map. Open

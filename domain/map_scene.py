@@ -118,6 +118,9 @@ class SceneLamp(_Part):
     scale: float = Field(default=1.0, ge=0.5, le=4.0)
     # Hung from above on a cord, or standing on a post.
     hang: bool = True
+    # Dark until the DM lights it at the table (Plan 160). The light it then burns with is the
+    # DM's choice at that moment and is no part of the scene.
+    unlit: bool = False
 
 
 class SceneRise(_Part):

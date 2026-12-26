@@ -1,5 +1,7 @@
 import * as THREE from "three";
 
+import type { LampLight } from "../maps";
+
 /**
  * Shader patches shared by everything that grows (Plan 149).
  *
@@ -18,6 +20,8 @@ export const grove = {
   /** x, y: the inner and outer radius of the window as a fraction of the half-screen; z: view distance to what the camera looks at; w: on. */
   see: { value: new THREE.Vector4(0.72, 0.96, 10, 1) },
   res: { value: new THREE.Vector2(1, 1) },
+  /** What the DM has lit this map's unlit lamps with; null while they are dark (Plan 160). */
+  lit: { value: null as LampLight | null },
 };
 
 /**

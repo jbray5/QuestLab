@@ -578,3 +578,11 @@ Do not log, export without authorisation, or include in error messages.
 | Table | Column | Type | Nullable | Notes |
 |---|---|---|---|---|
 | monster_stat_blocks | run_note | VARCHAR(600) | Yes | How the DM means to run the creature. DM-only: the monster reads return it only to someone who may edit the row; on no player surface |
+
+### Lamps the DM lights (Plan 160, 0073)
+
+| Table | Column | Type | Nullable | Notes |
+|---|---|---|---|---|
+| table_states | lamp_glow | JSON | Yes | An object, battle map id to the light the DM has put in that map's unlit lamps: `colour` and optional `second` (six hex digits) and `bright` (0.2 to 2). Empty until the DM lights one. Written through `PATCH /sessions/{id}/table` as `lamp_glow` (one light, or null to put it out), which applies to the map on the table. The DM's read returns the whole object; **the players' projection carries only the entry of the map that is showing** (`TableProjection.lamp_glow`), and null before it is lit. No PII |
+
+A scene lamp (`battle_maps.scene.lamps[]`) gained `unlit` (default false): dark until its map has an entry above. The scene is player-visible, so an unlit lamp should not carry `colour` or `second`.

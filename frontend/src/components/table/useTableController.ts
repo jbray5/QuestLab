@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type Npc, npcsApi } from "../../api/npcs";
 import { sessionsApi } from "../../api/sessions";
 import { tableApi } from "../../api/table";
-import type { BattleMap, PlayerCharacter, TableStateRead, TableToken } from "../../api/types";
+import type { BattleMap, LampGlow, PlayerCharacter, TableStateRead, TableToken } from "../../api/types";
 import { floorsOf, tokensOnFloor } from "../../lib/floors";
 import { isHeld, rowsWithTokens, tokensDrawn, trayFor } from "../../lib/staging";
 import type { ScenePreset } from "../board/scenePresets";
@@ -83,7 +83,7 @@ export function useTableController(sessionId: string, campaignId: string, party:
   function applyLocal(partial: Partial<TableStateRead>) {
     qc.setQueryData<TableStateRead>(key, (prev) => (prev ? { ...prev, ...partial } : prev));
   }
-  function patchNow(partial: Partial<TableStateRead>) {
+  function patchNow(partial: Partial<Omit<TableStateRead, "lamp_glow">>) {
     applyLocal(partial);
     void tableApi.updateState(sessionId, partial).then(syncSiblings);
   }
@@ -94,6 +94,18 @@ export function useTableController(sessionId: string, campaignId: string, party:
       () => void tableApi.updateState(sessionId, { darkness: v }).then(syncSiblings),
       180,
     );
+  }
+
+  /** Plan 160 — the map the players see has a lamp that waits for the DM to light it. */
+  const lampWaits = !!(liveMap?.scene as { lamps?: { unlit?: boolean }[] } | undefined)?.lamps?.some((l) => l?.unlit === true);
+  const lampGlow: LampGlow | null = liveMap ? (state?.lamp_glow?.[liveMap.id] ?? null) : null;
+  function setLampGlow(glow: LampGlow | null) {
+    if (!liveMap) return;
+    const all = { ...(state?.lamp_glow ?? {}) };
+    if (glow) all[liveMap.id] = glow;
+    else delete all[liveMap.id];
+    applyLocal({ lamp_glow: all });
+    void tableApi.updateState(sessionId, { lamp_glow: glow }).then(syncSiblings);
   }
 
   function toggleRegion(id: string) {
@@ -387,7 +399,7 @@ export function useTableController(sessionId: string, campaignId: string, party:
    * its map when it names another one. A scene never opens a hidden floor.
    */
   function applyScene(scene: ScenePreset) {
-    const patch: Partial<TableStateRead> = {
+    const patch: Partial<Omit<TableStateRead, "lamp_glow">> = {
       darkness: scene.darkness,
       weather: scene.weather ?? null,
       title: scene.title ?? "",
@@ -475,6 +487,9 @@ export function useTableController(sessionId: string, campaignId: string, party:
     setMode,
     patchNow,
     setDarknessLive,
+    lampWaits,
+    lampGlow,
+    setLampGlow,
     toggleRegion,
     addPartyTokens,
     regroupParty,

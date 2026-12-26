@@ -186,6 +186,15 @@ export interface Lamp {
   second?: string;
   scale: number;
   hang: boolean;
+  /** Dark until the DM lights it at the table (Plan 160). */
+  unlit?: boolean;
+}
+
+/** The light the DM has put in a map's unlit lamps (Plan 160). */
+export interface LampLight {
+  colour: string;
+  second?: string | null;
+  bright?: number;
 }
 
 /**

@@ -22,6 +22,7 @@ import { Ping, TitleCard } from "./Fx";
 import { groundAt, toWorld } from "./maps";
 import { type HitFx, Party } from "./Party";
 import { FpsProbe } from "./FpsProbe";
+import { grove } from "./grove/shader";
 import { Post } from "./Post";
 import { QualityContext } from "./quality";
 import { play as sfx, setSoundEnabled, soundEnabled, unlock as unlockSound } from "./sound";
@@ -239,6 +240,14 @@ export default function EngineTable() {
     mapRef.current = map;
     dataRef.current = data;
   }, [map, data]);
+  // Plan 160 — what the DM has lit this map's lamps with, where each lamp reads it every frame.
+  const lampGlow = data?.lamp_glow ?? null;
+  useEffect(() => {
+    grove.lit.value = lampGlow;
+    return () => {
+      grove.lit.value = null;
+    };
+  }, [lampGlow]);
   useEventStream("table", sessionId, (raw) => {
     const e = raw as unknown as StreamPayload;
     if (e.type === "table.ping" && typeof e.x === "number" && typeof e.y === "number") {

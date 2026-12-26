@@ -31,6 +31,7 @@ from db.repos.table_state_repo import TableStateRepo
 from domain.enums import CreatureSize
 from domain.table_state import (
     InitiativeEntry,
+    LampGlow,
     TableFloor,
     TableMap,
     TableProjection,
@@ -150,6 +151,19 @@ def update_table_state(
             on_shelf = str(battle_map.board_id or battle_map.id)
             if on_shelf not in shelf:
                 patch["map_shelf"] = shelf + [on_shelf]
+
+    # Plan 160 — a lamp is lit, or put out, on the map the table is showing; every other
+    # map's lamps stay as they were.
+    if "lamp_glow" in patch:
+        glow = patch.pop("lamp_glow")
+        on_map = patch.get("active_map_id", state.active_map_id)
+        if on_map is not None:
+            lit = {k: dict(v) for k, v in (state.lamp_glow or {}).items()}
+            if glow is None:
+                lit.pop(str(on_map), None)
+            else:
+                lit[str(on_map)] = glow if isinstance(glow, dict) else glow.model_dump()
+            patch["lamp_glow"] = lit or None
 
     # Normalize nested pydantic models (tokens) to plain JSON-able dicts.
     if "tokens" in patch and patch["tokens"] is not None:
@@ -780,6 +794,7 @@ def get_projection(db: DBSession, session_id: uuid.UUID) -> TableProjection:
     darkness = 0.0
     title = ""
     weather: str | None = None
+    lamp_glow: LampGlow | None = None
     revealed_exits: list[str] = []
 
     join_qr_on = False
@@ -826,6 +841,10 @@ def get_projection(db: DBSession, session_id: uuid.UUID) -> TableProjection:
                     scene=battle_map.scene or None,
                     floors=_walkable_floors(db, battle_map),
                 )
+                # Plan 160 — only the light of the map that is showing, and only once lit.
+                lit = (getattr(state, "lamp_glow", None) or {}).get(str(battle_map.id))
+                if lit:
+                    lamp_glow = LampGlow.model_validate(lit)
                 revealed_ids = set(state.revealed_region_ids or [])
                 for region in battle_map.regions or []:
                     if region.get("id") in revealed_ids:
@@ -935,6 +954,7 @@ def get_projection(db: DBSession, session_id: uuid.UUID) -> TableProjection:
         darkness=darkness,
         title=title,
         weather=weather,
+        lamp_glow=lamp_glow,
         active_token_ref=active_ref,
         defeated_refs=defeated_refs,
         combat_running=combat_running,

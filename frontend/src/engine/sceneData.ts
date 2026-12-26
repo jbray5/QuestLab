@@ -202,7 +202,7 @@ export function readScene(raw: unknown): ScenePatch | null {
   });
   out.lamps = list<Lamp>(raw.lamps, 24, (l) => {
     const at = uv([l.u, l.v]);
-    return at ? { u: at[0], v: at[1], y: num(l.y, 0, 30) ?? 1.6, colour: colour(l.colour), second: colour(l.second), scale: num(l.scale, 0.5, 4) ?? 1, hang: l.hang !== false } : null;
+    return at ? { u: at[0], v: at[1], y: num(l.y, 0, 30) ?? 1.6, colour: colour(l.colour), second: colour(l.second), scale: num(l.scale, 0.5, 4) ?? 1, hang: l.hang !== false, unlit: l.unlit === true } : null;
   });
   if (isObj(raw.canopy)) {
     const c = raw.canopy;
