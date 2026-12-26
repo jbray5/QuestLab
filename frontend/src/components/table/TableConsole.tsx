@@ -6,6 +6,7 @@ import { useIsCompact } from "../../hooks/useIsCompact";
 import FogAreaChips from "./FogAreaChips";
 import MapCanvas from "./MapCanvas";
 import { useTableController } from "./useTableController";
+import { LampLighter } from "./LampLighter";
 
 /**
  * TableConsole — the DM's control surface for the projected Table View (Plan 42).
@@ -276,6 +277,8 @@ export function TableConsoleModal({
               </div>
             </div>
           )}
+
+          {t.lampWaits && <LampLighter glow={t.lampGlow} onSet={t.setLampGlow} />}
 
           <label style={{ fontSize: "0.72rem", color: "var(--muted)" }}>
             Darkness · {Math.round((state?.darkness ?? 0) * 100)}%

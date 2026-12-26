@@ -457,6 +457,8 @@ export interface BattleMap {
   floor_name?: string | null;
   /** A hidden floor can't go on the table until the DM reveals it. */
   floor_hidden?: boolean;
+  /** Plan 149 — what the immersive table builds on the picture. Read by engine/sceneData.ts. */
+  scene?: unknown;
 }
 
 export interface MapProp {
@@ -545,6 +547,15 @@ export interface TableStateRead {
   darkness: number;
   title: string;
   weather: string | null;
+  /** Plan 160 — lamps lit so far, by battle map id. */
+  lamp_glow?: Record<string, LampGlow>;
+}
+
+/** Plan 160 — the light the DM has put in a map's unlit lamps. */
+export interface LampGlow {
+  colour: string;
+  second?: string | null;
+  bright?: number;
 }
 
 export interface TableStateUpdate {
@@ -556,6 +567,8 @@ export interface TableStateUpdate {
   darkness?: number;
   title?: string;
   weather?: string | null;
+  /** Plan 160 — light the unlit lamps of the map on the table; null puts them out. */
+  lamp_glow?: LampGlow | null;
   join_qr_on?: boolean;
   /** Plan 113 — the battle maps tonight keeps to hand; the HUD's MAPS tab shows these. */
   map_shelf?: string[];
@@ -605,6 +618,8 @@ export interface TableProjection {
   darkness: number;
   title: string;
   weather: string | null;
+  /** Plan 160 — the light in this map's unlit lamps; null until the DM lights them. */
+  lamp_glow?: LampGlow | null;
   active_token_ref: string | null;
   defeated_refs: string[];
   campaign_id: string | null;

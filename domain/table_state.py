@@ -50,7 +50,24 @@ class TableState(SQLModel, table=True):
     # Plan 113 — the maps tonight needs, as a JSON list of battle-map ids. The HUD
     # shows only these; staging a map puts it on the shelf.
     map_shelf: Optional[list] = Field(default=None, sa_column=Column(JSON, nullable=True))
+    # Plan 160 — lamps the DM has lit, as a JSON object {battle map id: LampGlow}. A scene
+    # lamp marked ``unlit`` is dark until its map has an entry here.
+    lamp_glow: Optional[dict] = Field(default=None, sa_column=Column(JSON, nullable=True))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class LampGlow(BaseModel):
+    """The light the DM has put in a map's unlit lamps (Plan 160).
+
+    Nothing of it exists until the DM lights the lamp: the colours are chosen then,
+    and are not part of the map's scene.
+    """
+
+    colour: str = PydField(pattern=r"^#[0-9a-fA-F]{6}$")
+    # A second colour the lamp breathes between.
+    second: Optional[str] = PydField(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    # How strongly it burns, against a lamp of its size left alone.
+    bright: float = PydField(default=1.0, ge=0.2, le=2.0)
 
 
 class Token(BaseModel):
@@ -149,6 +166,8 @@ class TableStateUpdate(BaseModel):
     weather: Optional[str] = PydField(default=None, max_length=12)
     join_qr_on: Optional[bool] = None
     map_shelf: Optional[list[str]] = PydField(default=None, max_length=60)
+    # Plan 160 — light the unlit lamps of the map on the table; null puts them out.
+    lamp_glow: Optional[LampGlow] = None
 
 
 class TableFloor(BaseModel):
@@ -259,6 +278,8 @@ class TableProjection(BaseModel):
     darkness: float = 0.0
     title: str = ""
     weather: Optional[str] = None
+    # Plan 160 — the light in this map's unlit lamps, once the DM has lit them. Null until then.
+    lamp_glow: Optional[LampGlow] = None
     # Turn glow: ref_id of the active combatant's token, plus defeated tokens
     # to dim. Resolved from the running combat state; no HP ever crosses.
     active_token_ref: Optional[str] = None
@@ -285,8 +306,16 @@ class TableStateRead(BaseModel):
     weather: Optional[str] = None
     join_qr_on: bool = False
     map_shelf: list[str] = PydField(default_factory=list)
+    # Plan 160 — lamps lit so far, by battle map id.
+    lamp_glow: dict[str, LampGlow] = PydField(default_factory=dict)
 
     model_config = {"from_attributes": True}
+
+    @field_validator("lamp_glow", mode="before")
+    @classmethod
+    def _none_to_dict(cls, v: object) -> object:
+        """Coerce the nullable JSON column to an empty object."""
+        return {} if v is None else v
 
     @field_validator("revealed_region_ids", "brush_reveals", "tokens", "map_shelf", mode="before")
     @classmethod

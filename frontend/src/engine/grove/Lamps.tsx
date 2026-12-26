@@ -1,6 +1,6 @@
 import { useGLTF } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
-import { Component, type ReactNode, Suspense, useEffect, useMemo, useRef } from "react";
+import { Component, type ReactNode, type RefObject, Suspense, useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
 import { modelUrl } from "../assets";
@@ -8,12 +8,18 @@ import type { Lamp, MapDef } from "../maps";
 import { groundAt, toWorld } from "../maps";
 import { usePbr } from "../materials";
 import { insideWall, limbGeometry, mergeGeometries, outlineCentre, wallPlan, wallToward } from "./geom";
+import { useQuality } from "../quality";
 import { glowTexture } from "./leafArt";
 import { grove, seeThrough } from "./shader";
 
 /**
  * Lanterns (Plan 149): small warm lights that never cast a shadow. By day they
  * are a glint; as the DM's darkness comes up they are what the place is lit by.
+ *
+ * Two kinds are more than that (Plan 160). A great lamp under a roof also
+ * lights the floor through a second, shadow-casting light, so its own frame
+ * and whatever stands round it throw long shadows. And a lamp the scene marks
+ * unlit is dark until the DM lights it, in colours chosen at that moment.
  *
  * Each is a photoscanned wooden lantern (Poly Haven, CC0) hung from a crooked
  * pole, a point light, and a soft halo. If the lantern's model will not load
@@ -23,6 +29,19 @@ import { grove, seeThrough } from "./shader";
  */
 const METRE = 1 / 1.524;
 const WARM = "#ffb463";
+/** How large a lamp has to be before what stands round it throws a shadow. */
+const GREAT = 1.5;
+/** How much of a great lamp's light falls on the floor under it, against what goes everywhere. */
+const FLOOR = 2;
+
+/** What a lamp is burning with this frame: its colours, how much of the second, and how far it has caught. */
+interface Burn {
+  a: THREE.Color;
+  b: THREE.Color;
+  two: number;
+  on: number;
+  bright: number;
+}
 
 /** Anything optional: if it fails to load, it is simply not there. */
 export class Optional extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -42,13 +61,12 @@ export class Optional extends Component<{ children: ReactNode }, { failed: boole
  * What drifts up round a lamp of two colours: bright motes of the one, and
  * dark ones of the other that put out what is behind them.
  */
-function Motes({ bright, dark, reach }: { bright: string; dark: string; reach: number }) {
+function Motes({ burning, reach }: { burning: RefObject<Burn | null>; reach: number }) {
   const COUNT = 42;
   const lit = useRef<THREE.Points>(null);
   const unlit = useRef<THREE.Points>(null);
   const tex = useMemo(() => glowTexture(), []);
   const geos = useMemo(() => [0, 1].map(() => new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(new Float32Array(COUNT * 3), 3))), []);
-  const shadow = useMemo(() => new THREE.Color(dark).multiplyScalar(0.16), [dark]);
   useEffect(
     () => () => {
       tex.dispose();
@@ -57,8 +75,17 @@ function Motes({ bright, dark, reach }: { bright: string; dark: string; reach: n
     [tex, geos],
   );
   useFrame(({ clock }) => {
+    const burn = burning.current;
+    if (!burn) return;
+    // Only a lamp burning with two colours has them, and they come up with it.
+    const much = burn.on * burn.two;
     [lit.current, unlit.current].forEach((pts, set) => {
       if (!pts) return;
+      pts.visible = much > 0.02;
+      const mat = pts.material as THREE.PointsMaterial;
+      if (set) mat.color.copy(burn.b).multiplyScalar(0.16);
+      else mat.color.copy(burn.a);
+      mat.opacity = (set ? 0.85 : 1) * much;
       const pos = pts.geometry.attributes.position as THREE.BufferAttribute;
       for (let i = 0; i < COUNT; i++) {
         const seed = i * 7.13 + set * 31.7;
@@ -74,10 +101,10 @@ function Motes({ bright, dark, reach }: { bright: string; dark: string; reach: n
   return (
     <>
       <points ref={lit} geometry={geos[0]} frustumCulled={false} renderOrder={8}>
-        <pointsMaterial map={tex} color={bright} size={0.16} sizeAttenuation transparent blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} fog={false} />
+        <pointsMaterial map={tex} size={0.16} sizeAttenuation transparent blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} fog={false} />
       </points>
       <points ref={unlit} geometry={geos[1]} frustumCulled={false} renderOrder={7}>
-        <pointsMaterial map={tex} color={shadow} size={0.3} sizeAttenuation transparent opacity={0.85} depthWrite={false} fog={false} />
+        <pointsMaterial map={tex} size={0.3} sizeAttenuation transparent opacity={0.85} depthWrite={false} fog={false} />
       </points>
     </>
   );
@@ -120,11 +147,19 @@ function Lantern({ map, lamp, index }: { map: MapDef; lamp: Lamp; index: number 
   const colour = lamp.colour ?? WARM;
   const light = useRef<THREE.PointLight>(null);
   const other = useRef<THREE.PointLight>(null);
+  const onFloor = useRef<THREE.SpotLight>(null);
+  const aim = useMemo(() => new THREE.Object3D(), []);
   const size = lamp.scale;
-  const tints = useMemo(() => (lamp.second ? [new THREE.Color(colour), new THREE.Color(lamp.second)] : null), [colour, lamp.second]);
+  const { fast } = useQuality();
+  // A great lamp under a roof is the one light of its room: what stands round it throws a shadow.
+  const great = indoors && size >= GREAT && !fast;
+  // A lamp left unlit has no colours of its own: it takes them from the table when the DM lights it.
+  const dual = !!lamp.second || !!lamp.unlit;
+  const own = useMemo(() => [new THREE.Color(colour), new THREE.Color(lamp.second ?? colour)], [colour, lamp.second]);
+  const burning = useRef<Burn | null>(null);
   const halo = useRef<THREE.Sprite>(null);
   const flame = useRef<THREE.Mesh>(null);
-  const glow = useMemo(() => new THREE.Color(colour).multiplyScalar(2.4), [colour]);
+  const glow = useMemo(() => new THREE.Color(colour).multiplyScalar(lamp.unlit ? 0 : 2.4), [colour, lamp.unlit]);
   const haloTex = useMemo(() => glowTexture(), []);
   useEffect(() => () => haloTex.dispose(), [haloTex]);
 
@@ -194,24 +229,66 @@ function Lantern({ map, lamp, index }: { map: MapDef; lamp: Lamp; index: number 
   useEffect(() => () => holder.dispose(), [holder]);
 
   const seed = x * 7.3 + z * 3.1;
-  useFrame(({ clock }) => {
+  const mixed = useMemo(() => new THREE.Color(), []);
+  useFrame(({ clock }, delta) => {
+    burning.current ??= { a: new THREE.Color(), b: new THREE.Color(), two: 0, on: 0, bright: 1 };
+    const burn = burning.current;
+    if (!lamp.unlit) {
+      burn.a.copy(own[0]);
+      burn.b.copy(own[1]);
+      burn.two = lamp.second ? 1 : 0;
+      burn.on = 1;
+      burn.bright = 1;
+    } else {
+      const lit = grove.lit.value;
+      const ease = 1 - Math.exp(-Math.min(delta, 0.1) * 1.4);
+      if (lit) {
+        // From dark it catches in its new colours at once; lit already, it turns from the old to the new.
+        const turn = burn.on < 0.02 ? 1 : ease;
+        burn.a.lerp(mixed.set(lit.colour), turn);
+        burn.b.lerp(mixed.set(lit.second ?? lit.colour), turn);
+        burn.two += ((lit.second ? 1 : 0) - burn.two) * turn;
+        burn.bright += ((lit.bright ?? 1) - burn.bright) * turn;
+      }
+      burn.on += ((lit ? 1 : 0) - burn.on) * ease;
+    }
     const t = clock.elapsedTime * 7 + seed;
     const f = 0.88 + 0.12 * (Math.sin(t) * 0.5 + Math.sin(t * 2.3) * 0.3 + Math.sin(t * 5.1) * 0.2);
     // A glint by day; the light of the place by night.
     const night = 1 - grove.day.value;
     // Indoors it is always the hour of lamps: pools of light, and the dark between them.
-    const power = (indoors ? 9 + 4 * night : 2.5 + 26 * night) * f * size;
+    const power = (indoors ? 9 + 4 * night : 2.5 + 26 * night) * f * size * burn.on * burn.bright;
     // A lamp of two colours breathes from the one to the other and back.
-    const breath = tints ? 0.5 + 0.5 * Math.sin(clock.elapsedTime * 0.55 + seed) : 1;
-    if (light.current) light.current.intensity = power * (tints ? 0.3 + 0.7 * breath : 1);
-    if (other.current) other.current.intensity = power * (0.3 + 0.7 * (1 - breath)) * 2.2;
+    const breath = dual ? 0.5 + 0.5 * Math.sin(clock.elapsedTime * 0.55 + seed) : 1;
+    const a = 1 - burn.two * 0.7 * (1 - breath);
+    // A scene's own second colour is written to outweigh its first; one the DM picks is its equal.
+    const b = burn.two * (0.3 + 0.7 * (1 - breath)) * (lamp.unlit ? 1 : 2.2);
+    if (light.current) {
+      light.current.intensity = power * a;
+      light.current.color.copy(burn.a);
+    }
+    if (other.current) {
+      other.current.intensity = power * b;
+      other.current.color.copy(burn.b);
+    }
+    if (onFloor.current) {
+      // The floor's share: both colours at once, in the measure each is burning.
+      onFloor.current.intensity = power * (a + b) * FLOOR;
+      onFloor.current.color.copy(burn.a).multiplyScalar(a / (a + b)).add(mixed.copy(burn.b).multiplyScalar(b / (a + b)));
+    }
     const seen = indoors ? 0.55 : night;
     if (halo.current) {
-      halo.current.material.opacity = (0.16 + 0.5 * seen) * f;
+      halo.current.material.opacity = (0.16 + 0.5 * seen) * f * burn.on;
       halo.current.scale.setScalar((1.1 + 1.5 * seen) * size);
-      if (tints) halo.current.material.color.copy(tints[1]).lerp(tints[0], breath);
+      halo.current.material.color.copy(burn.b).lerp(burn.a, 1 - burn.two * (1 - breath));
     }
-    if (flame.current) flame.current.scale.setScalar(0.85 + 0.25 * f);
+    if (flame.current) {
+      flame.current.visible = burn.on > 0.02;
+      flame.current.scale.setScalar((0.85 + 0.25 * f) * burn.on);
+      (flame.current.material as THREE.MeshBasicMaterial).color.copy(burn.a).multiplyScalar(4);
+    }
+    // The panes, which share this one colour: dark glass until it burns.
+    glow.copy(burn.a).multiplyScalar(2.4 * burn.on);
   });
 
   return (
@@ -227,17 +304,40 @@ function Lantern({ map, lamp, index }: { map: MapDef; lamp: Lamp; index: number 
         </Optional>
         <mesh ref={flame} position={[0, -0.36 * size, 0]}>
           <sphereGeometry args={[0.045 * size, 10, 8]} />
-          <meshBasicMaterial color={new THREE.Color(colour).multiplyScalar(4)} toneMapped={false} />
+          <meshBasicMaterial toneMapped={false} />
         </mesh>
         <sprite ref={halo} position={[0, -0.36 * size, 0]} renderOrder={7}>
           <spriteMaterial map={haloTex} color={colour} transparent blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} fog={false} />
         </sprite>
         <pointLight ref={light} position={[0, -0.36 * size, 0]} color={colour} intensity={3} distance={(indoors ? 8 : 11) * (0.6 + 0.4 * size)} decay={1.7} castShadow={false} />
-        {lamp.second && (
+        {great && (
           <>
-            <pointLight ref={other} position={[0, -0.2 * size, 0]} color={lamp.second} intensity={3} distance={11 * (0.6 + 0.4 * size)} decay={1.7} castShadow={false} />
+            <primitive object={aim} position={[0, -0.36 * size - 4, 0]} />
+            <spotLight
+              ref={onFloor}
+              target={aim}
+              position={[0, -0.36 * size, 0]}
+              color={colour}
+              intensity={3}
+              angle={1.42}
+              penumbra={0.3}
+              distance={16}
+              decay={1.3}
+              castShadow
+              shadow-mapSize={[2048, 2048]}
+              shadow-camera-near={0.05}
+              shadow-camera-far={16}
+              shadow-bias={-0.0006}
+              shadow-radius={2.5}
+              shadow-blurSamples={10}
+            />
+          </>
+        )}
+        {dual && (
+          <>
+            <pointLight ref={other} position={[0, -0.2 * size, 0]} color={lamp.second ?? colour} intensity={0} distance={11 * (0.6 + 0.4 * size)} decay={1.7} castShadow={false} />
             <group position={[0, -0.36 * size, 0]}>
-              <Motes bright={colour} dark={lamp.second} reach={1.1 * size} />
+              <Motes burning={burning} reach={1.1 * size} />
             </group>
           </>
         )}
