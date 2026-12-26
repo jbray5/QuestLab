@@ -59,6 +59,7 @@ import { useDialogFocus } from "../hooks/useDialogFocus";
 import SessionNotesEditor from "../components/dm/SessionNotesEditor";
 import { tableApi } from "../api/table";
 import { useEventStream, type StreamEvent } from "../hooks/useEventStream";
+import TurnCallQueue from "../components/table/TurnCallQueue";
 import MonsterStatBlock from "../components/MonsterStatBlock";
 import { FLAVORS } from "../engine/strikes";
 import { useInitiativeStore } from "../stores/useInitiativeStore";
@@ -834,6 +835,10 @@ export default function SessionHud() {
       // PC until the DM hard-refreshes the page.
       if (evt.type === "pc.combat.updated" || evt.type === "session.combat.updated") {
         if (session?.id) void hydrateStore(session.id);
+      }
+      // Plan 161 — a player sent a call from their phone, or took one back.
+      if (evt.type === "session.calls.updated" && session?.id) {
+        void qc.invalidateQueries({ queryKey: ["turn-calls", session.id] });
       }
     },
     [qc, adventure?.campaign_id, session?.id, hydrateStore],
@@ -3254,6 +3259,11 @@ export default function SessionHud() {
             />
           </div>
         </div>
+      )}
+
+      {/* Plan 161 — what the players have sent from their phones, waiting on a ruling. */}
+      {sessionId && (
+        <TurnCallQueue sessionId={sessionId} fight={persistedCombatants} onRuled={() => void hydrateStore(sessionId)} />
       )}
 
       {/* Plan 27 — DM Screen modal */}

@@ -367,6 +367,10 @@ def delete_session(db: DBSession, session_id: uuid.UUID, dm_email: str) -> bool:
     runbook = SessionRunbookRepo.get_by_session(db, session_id)
     if runbook:
         SessionRunbookRepo.delete(db, runbook)
+    # Plan 161 — the calls players sent in this session go with it.
+    from db.repos.turn_call_repo import TurnCallRepo
+
+    TurnCallRepo.clear_for_session(db, session_id)
     return SessionRepo.delete(db, game_session)
 
 
@@ -1098,6 +1102,10 @@ def clear_combat_state(db: DBSession, session_id: uuid.UUID, dm_email: str) -> i
         PermissionError: If the DM does not own the campaign.
     """
     game_session = get_session(db, session_id, dm_email)
+    # Plan 161 — a call nobody ruled on does not outlive its fight.
+    from services import turn_call_service
+
+    turn_call_service.close_for_session(db, session_id)
     # Plan 37 — clear the turn banner for EVERY attending PC, not just the
     # PCs who happen to be in the combatant list right now. Edge case the
     # narrower version missed: a PC was added to combat, became the active

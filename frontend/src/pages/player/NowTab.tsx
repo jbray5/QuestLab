@@ -5,6 +5,10 @@
  * and the table's latest rolls. Conditions sit near the top (Plan 128): right
  * under "Your turn" in a fight, first thing otherwise. A side quest's card
  * (Plan 136) goes at the top, except on your turn, when it waits below the actions.
+ *
+ * Plan 161 — in a fight, what you do is a call: the buttons open the "send it to the DM"
+ * sheet, and nothing changes on any sheet until the DM allows it. What you sent and how the
+ * DM answered sits at the top.
  */
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -13,11 +17,14 @@ import { ChevronDown, ChevronRight, Dices, Sparkles, Star } from "lucide-react";
 
 import { playApi, type TurnOption } from "../../api/play";
 import { addToDamage, powerAttackHint, powerAttackLabel } from "../../lib/powerAttack";
+import { useAct, type ActCost } from "./actContext";
+import { basicAct, featureAct, featureSpend, optionAct, spellAct } from "./acts";
+import CallsPanel from "./CallsPanel";
 import { rulesetOf } from "../../lib/ruleset";
 import { speedList } from "../../lib/speeds";
 import { usePlayer } from "./playerContext";
 import { useRoll } from "./rollContext";
-import { damageSpec, initiativeSpec, skillSpec, weaponAttackSpec } from "./rolls";
+import { initiativeSpec, skillSpec } from "./rolls";
 import { Label, Panel, Tip } from "./ui";
 import { fmt } from "./rules";
 import Conditions from "./Conditions";
@@ -39,14 +46,34 @@ const BASIC_TEXT: Record<string, string> = {
   "Use an Object": "Use something that takes your action: drink a potion, pull a lever, open a lock.",
 };
 
-// Plan 131 — on the 2014 rules these are paid from a pool: turn-kit key → [tracked row, points].
-const POOL_COST_2014: Record<string, [string, number]> = {
-  flurry: ["ki", 1],
-  patient_defense: ["ki", 1],
-  step_of_the_wind: ["ki", 1],
-  stunning_strike: ["ki", 1],
-  quicken: ["sorcery points", 2],
-};
+/**
+ * Open the "send it to the DM" sheet for one thing on the turn screen (Plan 161): an attack
+ * with its rolls, a spell with its slot, a feature with the use it spends.
+ */
+function useOptionAct() {
+  const { pc, spells, stats, slots, features, go, notify } = usePlayer();
+  const act = useAct();
+  const old = rulesetOf(pc.ruleset) === "2014";
+  return (o: TurnOption, cost: ActCost, powered = false) => {
+    const leveled = (o.kind === "spell" || o.kind === "heal" || o.kind === "buff") && o.spell_level > 0;
+    if (leveled) {
+      const row = spells.find((x) => x.name === o.name);
+      if (row) act({ ...spellAct(pc, row, o, stats, slots), cost });
+      else go("spells");
+      return;
+    }
+    if (o.kind === "feature") {
+      const spend = featureSpend(o, features, old);
+      // A pool (Lay on Hands) spends a chosen number of points: that's on the Character tab.
+      if (spend === "pool") {
+        go("character");
+        notify(`${o.name}: choose how many points under "Features with uses", then tell the DM.`);
+      } else act(featureAct(o, cost, spend));
+      return;
+    }
+    act(optionAct(pc, o, cost, powered));
+  };
+}
 
 export default function NowTab() {
   const { pc, combat, turn, pcId } = usePlayer();
@@ -65,6 +92,7 @@ export default function NowTab() {
         </Link>
       )}
       <NamePrompt />
+      <CallsPanel />
       {!yourTurn && <QuestCards />}
       {yourTurn ? (
         <>
@@ -84,74 +112,28 @@ export default function NowTab() {
 }
 
 function YourTurn() {
-  const { pc, kit, turn, help, features, skills, pcId, refresh, notify, go } = usePlayer();
+  const { pc, kit, turn, help, skills } = usePlayer();
   const roll = useRoll();
+  const act = useAct();
+  const send = useOptionAct();
   const [more, setMore] = useState(false);
   const [tipsOpen, setTipsOpen] = useState(help === "teach");
   // Plan 135 — attacks with their feat's −5/+10 trade switched on (key → on). Off by
   // default, per attack, and forgotten when the turn ends.
   const [powered, setPowered] = useState<Record<string, boolean>>({});
-  const old = rulesetOf(pc.ruleset) === "2014";
-  const spend = useMutation({
-    mutationFn: ({ id, amount = 1 }: { id: string; amount?: number }) => playApi.spendFeature(pcId, id, amount),
-    onSuccess: () => refresh(),
-  });
-  const takeFeature = (o: TurnOption) => {
-    // 2014: Flurry of Blows and friends spend ki; Quickened Spell spends sorcery points.
-    const cost = old ? POOL_COST_2014[o.key] : undefined;
-    const pool = cost ? features.find((x) => x.feature_name.toLowerCase() === cost[0]) : undefined;
-    if (cost && pool) {
-      if (pool.max_uses - pool.uses_spent >= cost[1]) {
-        spend.mutate({ id: pool.id, amount: cost[1] });
-        notify(`${o.name}: ${cost[1]} ${pool.feature_name} spent.`);
-      } else notify(`${o.name}: not enough ${pool.feature_name} left.`);
-      return;
-    }
-    const f = features.find((x) => x.feature_name.toLowerCase() === o.name.toLowerCase());
-    // A pool (Lay on Hands) spends a chosen number of points: that's on the Character tab.
-    if (f && f.max_uses > 10) {
-      go("character");
-      notify(`${o.name}: choose how many points under "Features with uses".`);
-    } else if (f && f.max_uses > 0 && f.uses_spent < f.max_uses) {
-      spend.mutate({ id: f.id });
-      notify(`${o.name} used.`);
-    } else notify(`${o.name}: tell the DM you're using it.`);
-  };
 
-  const actionRow = (o: TurnOption, last: boolean) => {
+  const actionRow = (o: TurnOption, last: boolean, cost: ActCost) => {
     const leveled = (o.kind === "spell" || o.kind === "heal" || o.kind === "buff") && o.spell_level > 0;
     // Plan 135 — a homebrew feat's −5/+10 trade on this attack, when it's switched on.
     const pa = o.to_hit != null && !leveled ? o.power_attack ?? null : null;
     const on = !!pa && !!powered[o.key];
-    let button: React.ReactNode = null;
-    if (o.to_hit != null && !leveled) {
-      button = (
-        <button type="button" className="btn btn-secondary" onClick={() => roll(weaponAttackSpec(pc, o, on))} style={{ minHeight: 42 }}>
-          <Dices size={16} /> Roll
-        </button>
-      );
-    } else if (leveled) {
-      button = (
-        <button type="button" className="btn btn-secondary" onClick={() => go("spells")} style={{ minHeight: 42 }}>
-          <Sparkles size={16} /> Cast
-        </button>
-      );
-    } else if (o.kind === "feature") {
-      button = (
-        <button type="button" className="btn btn-secondary" onClick={() => takeFeature(o)} disabled={o.uses_left === 0} style={{ minHeight: 42 }}>
-          Use
-        </button>
-      );
-    } else if (o.damage) {
-      const spec = damageSpec(o);
-      if (spec) {
-        button = (
-          <button type="button" className="btn btn-secondary" onClick={() => roll(spec)} style={{ minHeight: 42 }}>
-            <Dices size={16} /> Damage
-          </button>
-        );
-      }
-    }
+    const rolls = !leveled && o.kind !== "feature" && (o.to_hit != null || !!o.damage);
+    const button = (
+      <button type="button" className="btn btn-secondary" onClick={() => send(o, cost, on)} disabled={o.kind === "feature" && o.uses_left === 0} style={{ minHeight: 42 }}>
+        {rolls ? <Dices size={16} /> : leveled ? <Sparkles size={16} /> : null}
+        {rolls ? "Roll" : leveled ? "Cast" : "Use"}
+      </button>
+    );
     // A healing spell heals: "heals 2d8+3", never "2d8+3 force" (Nina, run 3).
     const damage = on && pa && o.damage ? addToDamage(o.damage, pa.damage) : o.damage;
     const amount = o.kind === "heal" ? (o.damage ? `heals ${o.damage}` : "heals") : damage ? `${damage}${o.damage_type ? ` ${o.damage_type}` : ""}` : null;
@@ -238,18 +220,24 @@ function YourTurn() {
       <Step n={2} title="Action — pick one">
         <div style={{ display: "flex", flexDirection: "column" }}>
           {actions.length === 0 && <span style={{ fontSize: 14, color: "var(--muted)" }}>Loading what you can do…</span>}
-          {actions.map((o, i) => actionRow(o, i === actions.length - 1 && !more))}
+          {actions.map((o, i) => actionRow(o, i === actions.length - 1 && !more, "action"))}
           <button type="button" onClick={() => setMore((m) => !m)} aria-expanded={more} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", minHeight: 44, background: "transparent", border: "none", color: "var(--accent-text)", font: "500 14px var(--font-ui)", cursor: "pointer", padding: 0 }}>
             Something else: Dash, Dodge, Help, Hide… {more ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
           </button>
           {more && (
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               {(kit?.basic_actions ?? Object.keys(BASIC_TEXT)).map((b) => (
-                <div key={b} style={{ display: "flex", gap: 8, fontSize: 14 }}>
+                <div key={b} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14 }}>
                   <span style={{ fontWeight: 600, width: 84, flexShrink: 0 }}>{b}</span>
-                  {help !== "numbers" && <span style={{ color: "var(--text2)" }}>{BASIC_TEXT[b]}</span>}
+                  <span style={{ flex: 1, color: "var(--text2)" }}>{help !== "numbers" ? BASIC_TEXT[b] : ""}</span>
+                  <button type="button" className="btn btn-ghost" onClick={() => act(basicAct(b))} style={{ minHeight: 40, flexShrink: 0 }} aria-label={`${b}: send to the DM`}>
+                    Do it
+                  </button>
                 </div>
               ))}
+              <button type="button" className="btn btn-ghost" onClick={() => act({ ...basicAct("Something else"), needsNote: true })} style={{ minHeight: 44, alignSelf: "flex-start" }}>
+                Something that isn't on this list
+              </button>
             </div>
           )}
         </div>
@@ -258,14 +246,14 @@ function YourTurn() {
       <Step n={3} title="Bonus action" right={cunning ? <Label>Cunning Action</Label> : undefined}>
         {cunning && (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}>
-            <span className="btn btn-ghost" style={{ minHeight: 42, cursor: "default" }}>Dash</span>
-            <span className="btn btn-ghost" style={{ minHeight: 42, cursor: "default", padding: "0 6px" }}>Disengage</span>
+            <button type="button" className="btn btn-secondary" onClick={() => act(basicAct("Dash (Cunning Action)", "bonus"))} style={{ minHeight: 42 }}>Dash</button>
+            <button type="button" className="btn btn-secondary" onClick={() => act(basicAct("Disengage (Cunning Action)", "bonus"))} style={{ minHeight: 42, padding: "0 6px" }}>Disengage</button>
             <button type="button" className="btn btn-secondary" onClick={() => roll({ ...skillSpec(pc, "Stealth", skills["Stealth"] ?? 0), title: "Hide (Stealth check)" })} style={{ minHeight: 42 }}>
               Hide
             </button>
           </div>
         )}
-        {otherBonus.length > 0 && <div style={{ display: "flex", flexDirection: "column" }}>{otherBonus.map((o, i) => actionRow(o, i === otherBonus.length - 1))}</div>}
+        {otherBonus.length > 0 && <div style={{ display: "flex", flexDirection: "column" }}>{otherBonus.map((o, i) => actionRow(o, i === otherBonus.length - 1, "bonus"))}</div>}
         {!cunning && otherBonus.length === 0 && help !== "numbers" && (
           <span style={{ fontSize: 14, color: "var(--muted)" }}>Nothing on your sheet uses a bonus action yet. That's normal.</span>
         )}
@@ -275,7 +263,7 @@ function YourTurn() {
         <Panel style={{ gap: 8 }}>
           <h3 style={{ margin: 0, fontWeight: 600, fontSize: 16 }}>No action needed</h3>
           {help === "teach" && <span style={{ fontSize: 14, color: "var(--muted)" }}>These don't use up your action or your bonus action.</span>}
-          <div style={{ display: "flex", flexDirection: "column" }}>{free.map((o, i) => actionRow(o, i === free.length - 1))}</div>
+          <div style={{ display: "flex", flexDirection: "column" }}>{free.map((o, i) => actionRow(o, i === free.length - 1, "free"))}</div>
         </Panel>
       )}
 
@@ -298,6 +286,7 @@ function YourTurn() {
 
 function Waiting() {
   const { pc, turn, kit, help } = usePlayer();
+  const send = useOptionAct();
   const order = turn?.order ?? [];
   const cur = order.findIndex((r) => r.current);
   const me = order.findIndex((r) => r.you);
@@ -333,10 +322,15 @@ function Waiting() {
             <span style={{ fontWeight: 600, fontSize: 14 }}>Your reaction is ready</span>
           </div>
           {kit!.reaction.slice(0, help === "numbers" ? 4 : 3).map((r) => (
-            <span key={r.key} style={{ fontSize: 14, color: "var(--text2)" }}>
-              <b style={{ color: "var(--text)", fontWeight: 600 }}>{r.name}</b>
-              {help !== "numbers" && r.note ? `: ${r.note}` : ""}
-            </span>
+            <div key={r.key} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <span style={{ flex: 1, fontSize: 14, color: "var(--text2)" }}>
+                <b style={{ color: "var(--text)", fontWeight: 600 }}>{r.name}</b>
+                {help !== "numbers" && r.note ? `: ${r.note}` : ""}
+              </span>
+              <button type="button" className="btn btn-ghost" onClick={() => send(r, "reaction")} style={{ minHeight: 40, flexShrink: 0 }} aria-label={`${r.name}: send to the DM`}>
+                Use
+              </button>
+            </div>
           ))}
         </Panel>
       )}

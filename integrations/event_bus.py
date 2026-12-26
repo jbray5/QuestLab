@@ -247,6 +247,31 @@ def publish_pc_turn_changed(pc_id: Any, active: bool, **extra: Any) -> None:
     event_bus.publish(f"pc:{pc_id}", payload)
 
 
+def publish_turn_call(
+    pc_id: Any, campaign_id: Any, session_id: Any, notice: str | None = None
+) -> None:
+    """Say that a player's turn call was sent, taken back or ruled on (Plan 161).
+
+    The payload names no target and carries no number: both sides re-read their own list.
+
+    Args:
+        pc_id: UUID of the character whose call it is.
+        campaign_id: UUID of the owning campaign (the DM's screen listens there).
+        session_id: UUID of the game session.
+        notice: Optional sentence for the player's phone ("The DM allowed Longsword.").
+    """
+    mine: Event = {"type": "pc.call.updated", "pc_id": str(pc_id), "session_id": str(session_id)}
+    event_bus.publish(f"pc:{pc_id}", {**mine, "notice": notice} if notice else mine)
+    event_bus.publish(
+        f"campaign:{campaign_id}",
+        {
+            "type": "session.calls.updated",
+            "session_id": str(session_id),
+            "campaign_id": str(campaign_id),
+        },
+    )
+
+
 def publish_table_fx(
     session_id: Any,
     kind: str,
