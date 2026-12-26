@@ -77,6 +77,9 @@ export function useEventStream(
       "pc.combat.updated",
       "pc.turn.changed",
       "session.combat.updated",
+      // Plan 161 — a turn call was sent, taken back or ruled on.
+      "pc.call.updated",
+      "session.calls.updated",
       "dice.rolled",
       "table.updated",
       "table.fx",

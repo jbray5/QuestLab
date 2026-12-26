@@ -586,3 +586,39 @@ Do not log, export without authorisation, or include in error messages.
 | table_states | lamp_glow | JSON | Yes | An object, battle map id to the light the DM has put in that map's unlit lamps: `colour` and optional `second` (six hex digits) and `bright` (0.2 to 2). Empty until the DM lights one. Written through `PATCH /sessions/{id}/table` as `lamp_glow` (one light, or null to put it out), which applies to the map on the table. The DM's read returns the whole object; **the players' projection carries only the entry of the map that is showing** (`TableProjection.lamp_glow`), and null before it is lit. No PII |
 
 A scene lamp (`battle_maps.scene.lamps[]`) gained `unlit` (default false): dark until its map has an entry above. The scene is player-visible, so an unlit lamp should not carry `colour` or `second`.
+
+### turn_calls (Plan 161, 0074)
+
+What a player says their character does in a fight, for the DM to rule on. One row per call; nothing in it changes the game until `status` becomes `allowed`. No foreign keys on purpose (a call never blocks deleting a session or a character); `session_service.delete_session` removes a session's rows.
+
+| Column | Type | Nullable | Notes |
+|---|---|---|---|
+| id | UUID | No | Primary key |
+| session_id | UUID | No | The game session. Indexed |
+| character_id | UUID | No | The character whose call it is. Indexed |
+| cost | VARCHAR(10) | No | `action`, `bonus`, `reaction` or `free` |
+| name | VARCHAR(80) | No | What it is ("Longsword"). For a spell, the spell's own name from the catalog |
+| kind | VARCHAR(20) | No | The turn kit's kind (`weapon`, `spell`, `heal`, `feature`, `basic` …). A label only |
+| detail | VARCHAR(160) | Yes | The option's numbers as the phone showed them |
+| targets | JSON | Yes | `[{"id": combat row id, "name": the name players saw}]` |
+| attack_total | INTEGER | Yes | The attack roll with its bonus, as the phone reported it |
+| attack_die | INTEGER | Yes | The d20 that was kept (20 is a critical hit, 1 a miss). DM-side only |
+| amount | INTEGER | Yes | Damage or healing rolled |
+| effect | VARCHAR(10) | No | What `amount` is: `damage`, `heal` or `none` |
+| damage_type | VARCHAR(30) | Yes | |
+| note | VARCHAR(240) | Yes | The player's own words to the DM |
+| character_spell_id | UUID | Yes | The spell row allowing it casts (slot spent, concentration started) |
+| slot_level | INTEGER | Yes | The slot that pays; null for a cantrip or a ritual |
+| ritual | BOOLEAN | No | |
+| feature_id | UUID | Yes | The tracked feature row allowing it spends |
+| feature_amount | INTEGER | No | How many uses or pool points |
+| off_turn | BOOLEAN | No | Sent on someone else's turn (a reaction) |
+| status | VARCHAR(10) | No | `waiting`, `allowed`, `refused`, `withdrawn`. Indexed |
+| dm_note | VARCHAR(240) | Yes | The DM's words back to the player |
+| result | JSON | Yes | What the DM applied: `[{"id", "name", "amount"}]` |
+| result_effect | VARCHAR(10) | Yes | `damage`, `heal` or `none` |
+| changed | BOOLEAN | No | The DM applied something other than what was sent |
+| created_at | TIMESTAMPTZ | No | |
+| resolved_at | TIMESTAMPTZ | Yes | |
+
+`note` and `dm_note` are free text typed at the table; treat as user content. A player's phone reads its own rows through `TurnCallView` (names and outcomes; never `attack_die`, a target's armour class or its hit points).

@@ -25,6 +25,7 @@ import { useEventStream, type StreamEvent } from "../../hooks/useEventStream";
 import { usePlayerPrefs } from "../../stores/usePlayerPrefs";
 import { Ctx, usePlayer, type FeedRoll, type PlayerData, type Tab } from "./playerContext";
 import { portraitSrc } from "../../lib/portrait";
+import { ActProvider } from "./ActSheet";
 import { RollProvider } from "./RollSheet";
 import { HpBar, Monogram } from "./ui";
 import { realPlayerName, srOnly } from "./rules";
@@ -92,6 +93,11 @@ export default function PlayerApp({ pcId }: { pcId: string }) {
       } else if (evt.type === "pc.inventory.updated") {
         void qc.invalidateQueries({ queryKey: ["play-inventory", pcId] });
         void qc.invalidateQueries({ queryKey: ["play-turn-kit", pcId] });
+      } else if (evt.type === "pc.call.updated") {
+        // Plan 161 — the DM answered (or the call was taken back): the list, and whatever
+        // the answer spent or healed.
+        void qc.invalidateQueries({ queryKey: ["play-calls", pcId] });
+        refresh();
       } else if (evt.type === "pc.combat.updated") {
         void qc.invalidateQueries({ queryKey: ["play-combat-state", pcId] });
       } else if (evt.type === "dice.rolled") {
@@ -234,6 +240,7 @@ export default function PlayerApp({ pcId }: { pcId: string }) {
   return (
     <Ctx.Provider value={data}>
       <RollProvider pcId={pcId} help={prefs.help}>
+        <ActProvider>
         <div style={{ minHeight: "100dvh", background: "var(--bg)", color: "var(--text)" }}>
           <TurnAnnouncer turn={turn} combat={combat} />
           {flash.kind &&<div aria-hidden className={flash.kind === "damage" ? "ql-sheet-flash-damage" : "ql-sheet-flash-heal"} style={{ position: "fixed", inset: 0, pointerEvents: "none", zIndex: 400 }} />}
@@ -270,6 +277,7 @@ export default function PlayerApp({ pcId }: { pcId: string }) {
             )}
           </div>
         </div>
+        </ActProvider>
       </RollProvider>
     </Ctx.Provider>
   );

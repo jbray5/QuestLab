@@ -190,6 +190,55 @@ export interface RollResult {
   session_id: string;
 }
 
+/** Plan 161 — someone in the fight this character may aim at (only those players can see). */
+export interface TurnTarget {
+  id: string;
+  name: string;
+  side: "party" | "foe" | "other";
+  you: boolean;
+  /** Out of the fight (at 0 hit points). */
+  out: boolean;
+}
+
+/** Plan 161 — what a player sends the DM: what they do, at whom, and what they rolled. */
+export interface TurnCallCreate {
+  cost: "action" | "bonus" | "reaction" | "free";
+  name: string;
+  kind?: string;
+  detail?: string | null;
+  target_ids: string[];
+  attack_total?: number | null;
+  attack_die?: number | null;
+  amount?: number | null;
+  effect: "damage" | "heal" | "none";
+  damage_type?: string | null;
+  note?: string | null;
+  character_spell_id?: string | null;
+  slot_level?: number | null;
+  ritual?: boolean;
+  feature_id?: string | null;
+  feature_amount?: number;
+}
+
+/** Plan 161 — a call as its own player sees it: names and outcomes, never a target's numbers. */
+export interface TurnCallView {
+  id: string;
+  cost: string;
+  name: string;
+  targets: string[];
+  attack_total: number | null;
+  amount: number | null;
+  effect: "damage" | "heal" | "none";
+  note: string | null;
+  status: "waiting" | "allowed" | "refused" | "withdrawn";
+  dm_note: string | null;
+  result: Array<{ name: string; amount: number }>;
+  result_effect: "damage" | "heal" | "none" | null;
+  changed: boolean;
+  created_at: string;
+  resolved_at: string | null;
+}
+
 export interface CombatState {
   in_combat: boolean;
   conditions: string[];
@@ -289,6 +338,11 @@ export const playApi = {
   // Plan 122 — labeled rolls with advantage, or a real die typed in.
   roll: (pcId: string, req: RollRequest) => api.post<RollResult>(`/play/${pcId}/roll`, req, Q),
   turnKit: (pcId: string) => api.get<TurnKit>(`/play/${pcId}/turn-kit`, Q),
+  // Plan 161 — in a fight, what you do goes to the DM first.
+  callTargets: (pcId: string) => api.get<TurnTarget[]>(`/play/${pcId}/calls/targets`, Q),
+  calls: (pcId: string) => api.get<TurnCallView[]>(`/play/${pcId}/calls`, Q),
+  sendCall: (pcId: string, body: TurnCallCreate) => api.post<TurnCallView>(`/play/${pcId}/calls`, body, Q),
+  withdrawCall: (pcId: string, callId: string) => api.delete<TurnCallView>(`/play/${pcId}/calls/${callId}`, Q),
   castSpell: (pcId: string, characterSpellId: string, body: { slot_level?: number; ritual?: boolean }) =>
     api.post<{ spell: string; slot_level: number | null; concentration: boolean }>(
       `/play/${pcId}/spells/${characterSpellId}/cast`,

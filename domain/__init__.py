@@ -34,6 +34,7 @@ from domain.side_quest import SideQuest as SideQuest  # noqa: F401
 from domain.side_quest import SideQuestRun as SideQuestRun  # noqa: F401
 from domain.spell import Spell as Spell  # noqa: F401
 from domain.table_state import TableState as TableState  # noqa: F401
+from domain.turn_call import TurnCall as TurnCall  # noqa: F401
 from domain.upload import Upload as Upload  # noqa: F401
 from domain.user import User as User  # noqa: F401
 from domain.waitlist import WaitlistEntry as WaitlistEntry  # noqa: F401

@@ -4,6 +4,9 @@
  * A healing spell reads "heals 2d8+3" and, once cast, offers its heal roll
  * (Plan 128). Rituals cast free; concentration starts itself. Daily preparers
  * can change their prepared list here.
+ *
+ * Plan 161 — while a fight is running, Cast opens the "send it to the DM" sheet instead: the
+ * slot is spent when the DM allows the spell, not before.
  */
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -11,6 +14,8 @@ import { ChevronDown, ChevronRight, Dices, Sparkles } from "lucide-react";
 
 import { playApi, type PlaySpell, type TurnOption } from "../../api/play";
 import { friendlyApiError } from "../../api/errors";
+import { useAct } from "./actContext";
+import { spellAct } from "./acts";
 import { usePlayer } from "./playerContext";
 import { useRoll, type RollSpec } from "./rollContext";
 import { healLabel, healSpec } from "./rolls";
@@ -91,8 +96,9 @@ function SlotsPanel() {
 }
 
 function SpellRow({ spell, last, preparing }: { spell: PlaySpell; last: boolean; preparing: boolean }) {
-  const { pc, pcId, slots, kit, stats, help, refresh, notify } = usePlayer();
+  const { pc, pcId, slots, kit, stats, help, combat, refresh, notify } = usePlayer();
   const roll = useRoll();
+  const act = useAct();
   const [open, setOpen] = useState(false);
   const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -168,6 +174,11 @@ function SpellRow({ spell, last, preparing }: { spell: PlaySpell; last: boolean;
   }
 
   function onCast() {
+    // In a fight the spell is a call: the DM allows it before anything is spent.
+    if (combat?.in_combat) {
+      act(spellAct(pc, spell, kitOpt, stats, slots));
+      return;
+    }
     if (spell.level === 0) {
       const next = followUp(null);
       if (next && !spell.is_concentration) roll(next);
