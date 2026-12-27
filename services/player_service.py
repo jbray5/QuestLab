@@ -339,7 +339,7 @@ def combat_state(db: Session, pc_id: uuid.UUID) -> dict[str, Any]:
 
     If any session is currently in active combat and this PC has a
     ``SessionCombatant`` row in it, returns
-    ``{in_combat: True, conditions, defeated}``. Otherwise returns
+    ``{in_combat: True, conditions, defeated, calls}``. Otherwise returns
     ``{in_combat: False, conditions: <the PC's lasting conditions>, defeated:
     False}`` (UX-001: a poison that outlasts the fight still shows).
 
@@ -359,11 +359,13 @@ def combat_state(db: Session, pc_id: uuid.UUID) -> dict[str, Any]:
     found = SessionCombatantRepo.find_combatant_in_active_combat(db, pc_id)
     if found is None:
         return {"in_combat": False, "conditions": list(pc.conditions or []), "defeated": False}
-    _, combatant = found
+    game_session, combatant = found
     return {
         "in_combat": True,
         "conditions": list(combatant.conditions or []),
         "defeated": bool(combatant.defeated),
+        # Plan 162 — whether this session takes turn calls from the phone.
+        "calls": getattr(game_session, "player_calls", True) is not False,
     }
 
 

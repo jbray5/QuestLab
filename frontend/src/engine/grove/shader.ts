@@ -22,6 +22,8 @@ export const grove = {
   res: { value: new THREE.Vector2(1, 1) },
   /** What the DM has lit this map's unlit lamps with; null while they are dark (Plan 160). */
   lit: { value: null as LampLight | null },
+  /** Whether the table has filled in one carved panel of this map's lamps (Plan 162). */
+  mark: { value: false },
 };
 
 /**

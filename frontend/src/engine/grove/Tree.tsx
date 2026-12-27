@@ -178,14 +178,16 @@ function Limbs({ map }: { map: MapDef }) {
     });
     return parts.length ? mergeGeometries(parts) : null;
   }, [map]);
+  const roofed = map.hollow?.roof ? (map.hollow.up ?? 0) + map.hollow.h * 0.7 : null;
   const mat = useMemo(
     () =>
       // What lies on the ground always stands; a bough overhead steps out of the camera's way.
       seeThrough(moss(new THREE.MeshStandardMaterial({ map: bark.map, normalMap: bark.normalMap, roughnessMap: bark.roughnessMap, normalScale: new THREE.Vector2(1.5, 1.5), roughness: 1, color: "#9d9387" }), 0.62, "#34421a"), {
-        above: 4.6,
+        // Under a roof the boughs are the ceiling's, and the ceiling is lower.
+        above: roofed === null ? 4.6 : Math.min(4.6, roofed),
         size: 4,
       }),
-    [bark],
+    [bark, roofed],
   );
   useEffect(() => () => geo?.dispose(), [geo]);
   useEffect(() => () => mat.dispose(), [mat]);

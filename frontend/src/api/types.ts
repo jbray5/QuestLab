@@ -196,6 +196,8 @@ export interface GameSession {
   attending_pc_ids: string[];
   actual_notes: string | null;
   created_at: string | null;
+  /** Plan 162 — players' phones may send turn calls in this session's fights. */
+  player_calls?: boolean;
 }
 
 export interface SessionCreate {
@@ -532,6 +534,20 @@ export interface TableToken {
   stage?: "held" | "tray" | null;
   /** Plan 154 — the stat block this token stands for, for its figure before a fight. DM-side only. */
   monster_id?: string | null;
+  /** Plan 162 — the DM's own short tag on this token. DM-side only: players are never sent it. */
+  dm_tag?: string | null;
+  /** Plan 162 — set aside: off the board, listed in the tray every screen shows. */
+  aside?: boolean | null;
+}
+
+/** Plan 162 — what the DM has switched on for one map. */
+export interface MapDress {
+  /** "lines" = bright line art on black, from the same picture. */
+  look?: "lines" | null;
+  /** A scene lamp's second carved mark is filled in. */
+  mark?: boolean;
+  /** The DM's own notes by round, for a fight on this map. Never sent to players. */
+  rounds?: Record<string, string>;
 }
 
 export interface TableStateRead {
@@ -549,6 +565,10 @@ export interface TableStateRead {
   weather: string | null;
   /** Plan 160 — lamps lit so far, by battle map id. */
   lamp_glow?: Record<string, LampGlow>;
+  /** Plan 162 — what is switched on for each map, by battle map id. */
+  map_dress?: Record<string, MapDress>;
+  /** Plan 162 — the name over the tray of tokens set aside. */
+  aside_label?: string | null;
 }
 
 /** Plan 160 — the light the DM has put in a map's unlit lamps. */
@@ -569,6 +589,12 @@ export interface TableStateUpdate {
   weather?: string | null;
   /** Plan 160 — light the unlit lamps of the map on the table; null puts them out. */
   lamp_glow?: LampGlow | null;
+  /** Plan 162 — these three change the map the table is showing, and only that one. */
+  look?: "lines" | null;
+  mark?: boolean;
+  round_notes?: Record<string, string>;
+  /** Plan 162 — the name over the tray of tokens set aside. */
+  aside_label?: string | null;
   join_qr_on?: boolean;
   /** Plan 113 — the battle maps tonight keeps to hand; the HUD's MAPS tab shows these. */
   map_shelf?: string[];
@@ -620,6 +646,11 @@ export interface TableProjection {
   weather: string | null;
   /** Plan 160 — the light in this map's unlit lamps; null until the DM lights them. */
   lamp_glow?: LampGlow | null;
+  /** Plan 162 — how the showing map is drawn, and whether its lamp's mark is filled. */
+  look?: "lines" | null;
+  mark?: boolean;
+  /** Plan 162 — the name over the tray of tokens set aside. */
+  aside_label?: string;
   active_token_ref: string | null;
   defeated_refs: string[];
   campaign_id: string | null;

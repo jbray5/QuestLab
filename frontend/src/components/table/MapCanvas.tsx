@@ -4,6 +4,7 @@ import { Minus, Plus } from "lucide-react";
 import type { BrushReveal, TableToken } from "../../api/types";
 import { CLASS_GLYPHS } from "../../lib/classGlyphs";
 import { CONCENTRATION_COLOR, conditionLook } from "../../lib/conditions";
+import { LINE, LINE_BACK, useLineArt } from "../../lib/lineArt";
 
 /**
  * MapCanvas — the shared cinematic battle-map renderer (Plan 42).
@@ -133,6 +134,11 @@ interface Props {
    * leaves it be.
    */
   onTokenDrop?: (id: string, clientX: number, clientY: number) => boolean;
+  /**
+   * Plan 162 — "lines": the map as bright line art on black, from its own picture. Foes
+   * become outlines in the same colour; the party keeps its own.
+   */
+  look?: "lines" | null;
 }
 
 /** A name plate's box in map pixels, after it has stepped clear of its neighbours. */
@@ -183,9 +189,14 @@ export default function MapCanvas({
   zoomable = false,
   zoomCorner = "right",
   onTokenDrop,
+  look = null,
 }: Props) {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const dragId = useRef<string | null>(null);
+  // Plan 162 — the picture as line art. Until it is ready, and if it cannot be made, the
+  // map is its own picture under a plain dark tint.
+  const lines = look === "lines";
+  const lineArt = useLineArt(map?.image_url, lines);
   // Plan 148 — this window's own view of the map: a zoom factor over "whole
   // map" and the map point at the centre of the pane.
   const [box, setBox] = useState({ w: 0, h: 0 });
@@ -264,8 +275,9 @@ export default function MapCanvas({
   const tokenUnit = grid > 0 ? grid : Math.round(Math.min(W, H) / 20);
   const pingMax = tokenUnit * 2.6;
   const defeatedSet = new Set(defeatedRefs);
+  // Plan 162 — a token set aside is off the board on every screen (its tray is drawn by the page).
   const hiddenByFog = (t: CanvasToken) =>
-    fogOn && !editable && t.kind !== "pc" && !isRevealed(t.x, t.y, revealedRegions, brushReveals);
+    !!t.aside || (fogOn && !editable && t.kind !== "pc" && !isRevealed(t.x, t.y, revealedRegions, brushReveals));
 
   // Plan 128 — name plates. On the TV the font follows the map's on-screen
   // scale: 3.2% of the map's limiting side reads as ~22 px on a 720p screen.
@@ -456,20 +468,26 @@ export default function MapCanvas({
       </defs>
 
       {/* Map image — dims + desaturates as darkness rises; tokens stay bright. */}
+      {lines && <rect x="0" y="0" width={W} height={H} fill={LINE_BACK} />}
       <image
-        href={map.image_url}
+        href={lines && lineArt.url ? lineArt.url : map.image_url}
         x="0"
         y="0"
         width={W}
         height={H}
         preserveAspectRatio="xMidYMid slice"
+        data-look={lines ? (lineArt.url ? "lines" : "tint") : undefined}
         style={{
-          filter: `brightness(${1 - darkness * 0.45}) saturate(${1 - darkness * 0.35})`,
+          filter: lines
+            ? lineArt.url
+              ? undefined
+              : "grayscale(1) brightness(0.22)"
+            : `brightness(${1 - darkness * 0.45}) saturate(${1 - darkness * 0.35})`,
         }}
       />
       {/* Animated surface (Plan 71) — a looping video in the same pixel space,
           drawn over the poster so the still shows until frames arrive. */}
-      {map.video_url && (
+      {map.video_url && !lines && (
         <foreignObject x="0" y="0" width={W} height={H}>
           <video
             key={map.video_url}
@@ -492,7 +510,7 @@ export default function MapCanvas({
 
       {/* Faint grid */}
       {showGrid && grid > 0 && !map.grid_drawn && (
-        <g stroke="rgba(255,255,255,0.06)" strokeWidth={Math.max(1, grid * 0.012)}>
+        <g stroke={lines ? LINE : "rgba(255,255,255,0.06)"} strokeOpacity={lines ? 0.22 : undefined} strokeWidth={Math.max(1, grid * 0.012)}>
           {Array.from({ length: Math.floor(W / grid) }, (_, i) => (
             <line key={`vx-${i}`} x1={(i + 1) * grid} y1={0} x2={(i + 1) * grid} y2={H} />
           ))}
@@ -503,7 +521,7 @@ export default function MapCanvas({
       )}
 
       {/* Darkness dim + always-on cinematic vignette */}
-      {darkness > 0 && (
+      {darkness > 0 && !lines && (
         <rect x="0" y="0" width={W} height={H} fill="#05060a" opacity={darkness * 0.55} pointerEvents="none" />
       )}
       <rect
@@ -512,7 +530,7 @@ export default function MapCanvas({
         width={W}
         height={H}
         fill="url(#ql-vignette)"
-        opacity={Math.min(1, 0.4 + darkness * 0.6)}
+        opacity={lines ? 0.5 : Math.min(1, 0.4 + darkness * 0.6)}
         pointerEvents="none"
       />
 
@@ -553,7 +571,10 @@ export default function MapCanvas({
         const ref = t.ref_id ?? t.id;
         const isActive = activeTokenRef != null && ref === activeTokenRef;
         const isDefeated = defeatedSet.has(ref);
-        const ring = t.color || RING_COLORS[t.kind] || RING_COLORS.custom;
+        // Plan 162 — in the lines look a foe is an outline in the line colour; the party and whoever
+        // stands with it keep their own.
+        const outline = lines && t.kind === "monster";
+        const ring = outline ? LINE : t.color || RING_COLORS[t.kind] || RING_COLORS.custom;
         const selected = editable && selectedTokenId === t.id;
         // Plan 153 — on the DM's canvas, a token the players have not been shown.
         const waiting = !!t.stage;
@@ -641,7 +662,7 @@ export default function MapCanvas({
               cx={t.x}
               cy={t.y}
               r={r}
-              fill="#14141a"
+              fill={outline ? LINE_BACK : "#14141a"}
               stroke={selected ? "#ffffff" : ring}
               strokeWidth={Math.max(2, r * (isActive ? 0.16 : 0.1))}
               style={{
@@ -658,7 +679,7 @@ export default function MapCanvas({
               >
                 <title>{t.class_name}</title>
               </path>
-            ) : t.image_url ? (
+            ) : t.image_url && !outline ? (
               <>
                 <clipPath id={`ql-clip-${t.id}`}>
                   <circle cx={t.x} cy={t.y} r={r - Math.max(2, r * 0.1)} />
@@ -684,7 +705,26 @@ export default function MapCanvas({
                 fill={ring}
                 fontFamily="Alegreya, Georgia, serif"
               >
-                {(t.label || "?").slice(0, 1).toUpperCase()}
+                {/* An outline carries its number when its name ends in one ("… 3"), so a set can be told apart. */}
+                {(outline && /(\d{1,2})$/.exec(t.label ?? "")?.[1]) || (t.label || "?").slice(0, 1).toUpperCase()}
+              </text>
+            )}
+            {t.dm_tag && (
+              // Plan 162 — the DM's own tag: only the DM's data ever carries one.
+              <text
+                x={t.x}
+                y={t.y - r - Math.max(4, r * 0.18)}
+                textAnchor="middle"
+                fontSize={Math.max(r * 0.34, tvFont * 0.6)}
+                fontWeight={600}
+                fill="#f4d876"
+                stroke="rgba(6,6,12,0.85)"
+                strokeWidth={Math.max(2, r * 0.09)}
+                paintOrder="stroke"
+                fontFamily="'IBM Plex Mono', monospace"
+                data-testid="dm-tag"
+              >
+                {t.dm_tag}
               </text>
             )}
             {isDefeated && (
