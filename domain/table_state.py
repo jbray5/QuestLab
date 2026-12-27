@@ -10,7 +10,7 @@ notes, or the names of unrevealed regions.
 
 import uuid
 from datetime import UTC, datetime
-from typing import Any, Literal, Optional
+from typing import Any, Optional
 
 from pydantic import BaseModel
 from pydantic import Field as PydField
@@ -50,60 +50,7 @@ class TableState(SQLModel, table=True):
     # Plan 113 — the maps tonight needs, as a JSON list of battle-map ids. The HUD
     # shows only these; staging a map puts it on the shelf.
     map_shelf: Optional[list] = Field(default=None, sa_column=Column(JSON, nullable=True))
-    # Plan 160 — lamps the DM has lit, as a JSON object {battle map id: LampGlow}. A scene
-    # lamp marked ``unlit`` is dark until its map has an entry here.
-    lamp_glow: Optional[dict] = Field(default=None, sa_column=Column(JSON, nullable=True))
-    # Plan 162 — what the DM has switched on for a map, as a JSON object
-    # {battle map id: MapDress}: how the map is drawn, and the DM's own notes by round.
-    map_dress: Optional[dict] = Field(default=None, sa_column=Column(JSON, nullable=True))
-    # Plan 162 — the name over the tray of tokens set aside from the board. The DM types it.
-    aside_label: Optional[str] = Field(default=None, max_length=24)
     updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
-
-
-class LampGlow(BaseModel):
-    """The light the DM has put in a map's unlit lamps (Plan 160).
-
-    Nothing of it exists until the DM lights the lamp: the colours are chosen then,
-    and are not part of the map's scene.
-    """
-
-    colour: str = PydField(pattern=r"^#[0-9a-fA-F]{6}$")
-    # A second colour the lamp breathes between.
-    second: Optional[str] = PydField(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
-    # How strongly it burns, against a lamp of its size left alone.
-    bright: float = PydField(default=1.0, ge=0.2, le=2.0)
-
-
-Look = Literal["lines"]
-
-
-class MapDress(BaseModel):
-    """What the DM has switched on for one map (Plan 162).
-
-    ``look`` and ``mark`` change what every screen draws and ride the players'
-    projection for the map that is showing. ``rounds`` is the DM's own: a short note for a
-    round of a fight on this map, shown beside the round counter on the DM's screen only.
-    """
-
-    # None = the map as it is. "lines" = bright line art on black, from the same picture.
-    look: Optional[Look] = None
-    # A scene lamp's second carved mark is filled in.
-    mark: bool = False
-    rounds: dict[str, str] = PydField(default_factory=dict)
-
-    @field_validator("rounds")
-    @classmethod
-    def _short_notes(cls, v: dict[str, str]) -> dict[str, str]:
-        """Round numbers as keys, a few words each, and not many of them."""
-        if len(v) > 20:
-            raise ValueError("At most 20 round notes.")
-        for key, text in v.items():
-            if not key.isdigit() or not 1 <= int(key) <= 99:
-                raise ValueError("A round note is keyed by its round number.")
-            if len(text) > 24:
-                raise ValueError("A round note is at most 24 characters.")
-        return {str(int(k)): t for k, t in v.items() if t.strip()}
 
 
 class Token(BaseModel):
@@ -152,44 +99,6 @@ class Token(BaseModel):
     # floors, and every token on a map without them). The projection drops
     # tokens that stand on another floor and blanks this field on the rest.
     floor: Optional[str] = PydField(default=None, max_length=40)
-    # Plan 153 — where this token waits before the players are shown it. None =
-    # on the table like any other. "held" = standing on the map, on the DM's
-    # screens only. "tray" = not on the map yet, kept in the DM's tray. A token
-    # with a stage is left out of the projection altogether, and so is the row
-    # it stands for in the turn order (services/table_stage.py). While it waits,
-    # ``floor`` names the one map it was set up on.
-    stage: Optional[str] = PydField(default=None, pattern="^(held|tray)$")
-    # Plan 154 — the stat block this token stands for, set by the DM's side when
-    # the token is made ahead of any fight. It gives the token its figure and
-    # art before a combat row does. DM-side: the projection uses it and then
-    # blanks it, so a player's screen never holds a stat block's id.
-    monster_id: Optional[str] = PydField(default=None, max_length=40)
-    # Plan 162 — a short tag the DM hangs on a token for their own eyes.
-    # DM-side: the projection blanks it, so it never reaches a player's screen.
-    dm_tag: Optional[str] = PydField(default=None, max_length=32)
-    # Plan 162 — set aside: off the board, and listed in a small tray every screen shows
-    # under the name the DM gave it. One click sends a token there, one brings it back.
-    aside: Optional[bool] = None
-
-
-class TokensShown(BaseModel):
-    """Which waiting tokens the DM is showing the players (Plan 153).
-
-    With neither field, every token standing on the map that is showing.
-    """
-
-    ids: Optional[list[str]] = PydField(default=None, max_length=200)
-    group: Optional[str] = PydField(default=None, max_length=40)
-
-
-class TokenPlaced(BaseModel):
-    """A token from the DM's tray, dropped onto the map that is showing (Plan 153)."""
-
-    id: str = PydField(min_length=1, max_length=40)
-    x: float = PydField(ge=0, le=50000)
-    y: float = PydField(ge=0, le=50000)
-    # True keeps it on the DM's screens only after it lands.
-    keep_back: bool = False
 
 
 class TableStateUpdate(BaseModel):
@@ -208,17 +117,6 @@ class TableStateUpdate(BaseModel):
     weather: Optional[str] = PydField(default=None, max_length=12)
     join_qr_on: Optional[bool] = None
     map_shelf: Optional[list[str]] = PydField(default=None, max_length=60)
-    # Plan 160 — light the unlit lamps of the map on the table; null puts them out.
-    lamp_glow: Optional[LampGlow] = None
-    # Plan 162 — these three change the map the table is showing, and only that one.
-    # How it is drawn; null puts it back as it is.
-    look: Optional[Look] = None
-    # A scene lamp's second carved mark, filled in or not.
-    mark: Optional[bool] = None
-    # The DM's own notes by round for a fight on this map ({"3": "+2"}); {} clears them.
-    round_notes: Optional[dict[str, str]] = None
-    # Plan 162 — the name over the tray of tokens set aside.
-    aside_label: Optional[str] = PydField(default=None, max_length=24)
 
 
 class TableFloor(BaseModel):
@@ -329,13 +227,6 @@ class TableProjection(BaseModel):
     darkness: float = 0.0
     title: str = ""
     weather: Optional[str] = None
-    # Plan 160 — the light in this map's unlit lamps, once the DM has lit them. Null until then.
-    lamp_glow: Optional[LampGlow] = None
-    # Plan 162 — how the showing map is drawn ("lines"), and whether its lamp's mark is filled.
-    look: Optional[Look] = None
-    mark: bool = False
-    # Plan 162 — the name over the tray of tokens set aside (the tokens carry ``aside``).
-    aside_label: str = ""
     # Turn glow: ref_id of the active combatant's token, plus defeated tokens
     # to dim. Resolved from the running combat state; no HP ever crosses.
     active_token_ref: Optional[str] = None
@@ -362,19 +253,8 @@ class TableStateRead(BaseModel):
     weather: Optional[str] = None
     join_qr_on: bool = False
     map_shelf: list[str] = PydField(default_factory=list)
-    # Plan 160 — lamps lit so far, by battle map id.
-    lamp_glow: dict[str, LampGlow] = PydField(default_factory=dict)
-    # Plan 162 — what is switched on for each map, by battle map id, and the tray's name.
-    map_dress: dict[str, MapDress] = PydField(default_factory=dict)
-    aside_label: Optional[str] = None
 
     model_config = {"from_attributes": True}
-
-    @field_validator("lamp_glow", "map_dress", mode="before")
-    @classmethod
-    def _none_to_dict(cls, v: object) -> object:
-        """Coerce the nullable JSON column to an empty object."""
-        return {} if v is None else v
 
     @field_validator("revealed_region_ids", "brush_reveals", "tokens", "map_shelf", mode="before")
     @classmethod

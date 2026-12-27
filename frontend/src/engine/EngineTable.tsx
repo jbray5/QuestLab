@@ -10,7 +10,6 @@ import * as THREE from "three";
 import { tableApi } from "../api/table";
 import type { TableProjection } from "../api/types";
 import { useEventStream } from "../hooks/useEventStream";
-import AsideTray from "../components/table/AsideTray";
 import { usePlayIdentity } from "../hooks/usePlayIdentity";
 import { preloadProps } from "./assets";
 import { Director } from "./Director";
@@ -23,7 +22,6 @@ import { Ping, TitleCard } from "./Fx";
 import { groundAt, toWorld } from "./maps";
 import { type HitFx, Party } from "./Party";
 import { FpsProbe } from "./FpsProbe";
-import { grove } from "./grove/shader";
 import { Post } from "./Post";
 import { QualityContext } from "./quality";
 import { play as sfx, setSoundEnabled, soundEnabled, unlock as unlockSound } from "./sound";
@@ -241,22 +239,6 @@ export default function EngineTable() {
     mapRef.current = map;
     dataRef.current = data;
   }, [map, data]);
-  // Plan 160 — what the DM has lit this map's lamps with, where each lamp reads it every frame.
-  const lampGlow = data?.lamp_glow ?? null;
-  useEffect(() => {
-    grove.lit.value = lampGlow;
-    return () => {
-      grove.lit.value = null;
-    };
-  }, [lampGlow]);
-  // Plan 162 — one carved panel filled in, read the same way.
-  const marked = !!data?.mark;
-  useEffect(() => {
-    grove.mark.value = marked;
-    return () => {
-      grove.mark.value = false;
-    };
-  }, [marked]);
   useEventStream("table", sessionId, (raw) => {
     const e = raw as unknown as StreamPayload;
     if (e.type === "table.ping" && typeof e.x === "number" && typeof e.y === "number") {
@@ -660,8 +642,6 @@ export default function EngineTable() {
           {data.combat_running && <em>Floors wait for the fight to end.</em>}
         </nav>
       )}
-      {/* Plan 162 — whoever the DM has set aside from the board. */}
-      <AsideTray tokens={data.tokens} label={data.aside_label} style={{ top: 58 }} />
       {data.combat_running && activeName && (
         <div className={hud || peek ? "et-turn-card" : "et-turn-card hidden"} style={{ borderColor: turnTint }} aria-label={`${activeName}'s turn`}>
           {activeToken?.image_url ? (
@@ -776,7 +756,7 @@ export default function EngineTable() {
             <GpuPost fast={fast} diorama={!!map.free && map.surface === "built" && !painted} />
           </Suspense>
         ) : (
-          <Post fast={fast} cinema={cinema} lines={data?.look === "lines"} diorama={!!map.free && map.surface === "built" && !painted} shafts={map.dusk && (map.canopy || map.woods || map.trees?.length) ? 0.005 : 0} focus={focus ? [focus.at.x, 0.9, focus.at.z] : active ? [active.cell.x, 1.0, active.cell.z] : null} />
+          <Post fast={fast} cinema={cinema} diorama={!!map.free && map.surface === "built" && !painted} focus={focus ? [focus.at.x, 0.9, focus.at.z] : active ? [active.cell.x, 1.0, active.cell.z] : null} />
         )}
       </Canvas>
     </div>

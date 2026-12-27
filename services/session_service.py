@@ -49,7 +49,6 @@ from integrations.event_bus import (
     publish_table_roll,
     publish_table_updated,
 )
-from services import table_stage
 
 MAX_SESSIONS_PER_ADVENTURE = 20
 
@@ -117,8 +116,6 @@ def _emit_turn_change(
         # Plan 122 — every other player's phone learns who is up, so "Bram is up"
         # is live instead of whatever was true when the page loaded.
         if new:
-            # Plan 153 — unless it is someone the players have not been shown yet.
-            unseen = str(new.id) in table_stage.unshown_for_session(db, session_id)
             for other in SessionCombatantRepo.list_for_session(db, session_id):
                 if other.character_id and other.character_id != new.character_id:
                     publish_pc_turn_changed(
@@ -126,7 +123,7 @@ def _emit_turn_change(
                         active=False,
                         session_id=session_id,
                         round=combat_round,
-                        active_combatant_name=None if unseen else new.name,
+                        active_combatant_name=new.name,
                     )
 
 
@@ -319,33 +316,7 @@ def update_session(
     _assert_session_owner(db, game_session, dm_email)
     if update.attending_pc_ids is not None:
         _require_campaign_pcs(db, game_session.adventure_id, update.attending_pc_ids)
-    was_on = getattr(game_session, "player_calls", True) is not False
-    updated = SessionRepo.update(db, game_session, update)
-    if was_on != (updated.player_calls is not False):
-        _calls_switched(db, updated)
-    return updated
-
-
-def _calls_switched(db: DBSession, game_session: GameSession) -> None:
-    """Tell a running fight's phones that turn calls were switched on or off (Plan 162).
-
-    Switching off also answers whatever was still waiting, so no player is left
-    looking at a call nobody will rule on.
-
-    Args:
-        db: Active database session.
-        game_session: The session, after the change.
-    """
-    from services import turn_call_service
-
-    if game_session.player_calls is False:
-        turn_call_service.close_for_session(
-            db, game_session.id, note="The DM is taking actions at the table."
-        )
-    campaign_id = get_campaign_id_for_adventure(db, game_session.adventure_id)
-    for row in SessionCombatantRepo.list_for_session(db, game_session.id):
-        if row.character_id:
-            publish_pc_combat_updated(row.character_id, campaign_id)
+    return SessionRepo.update(db, game_session, update)
 
 
 def cascade_session_children(db: DBSession, session_id: uuid.UUID) -> None:
@@ -393,10 +364,6 @@ def delete_session(db: DBSession, session_id: uuid.UUID, dm_email: str) -> bool:
     runbook = SessionRunbookRepo.get_by_session(db, session_id)
     if runbook:
         SessionRunbookRepo.delete(db, runbook)
-    # Plan 161 — the calls players sent in this session go with it.
-    from db.repos.turn_call_repo import TurnCallRepo
-
-    TurnCallRepo.clear_for_session(db, session_id)
     return SessionRepo.delete(db, game_session)
 
 
@@ -1061,13 +1028,7 @@ def update_combatant(
         attacker = SessionCombatantRepo.get_by_id(db, attacker_id)
         if attacker is not None and attacker.session_id == session_id:
             from_ref = attacker.character_id or attacker.id
-    # Plan 153 — nothing plays for a creature the players have not been shown, and
-    # a hit from one comes from nowhere they can see.
-    unshown = table_stage.unshown_for_session(db, session_id)
-    fx_on = str(updated.id) not in unshown
-    if attacker_id and str(attacker_id) in unshown:
-        from_ref = None
-    if fx_on and update.hp_current is not None and hp_before is not None:
+    if update.hp_current is not None and hp_before is not None:
         delta = update.hp_current - hp_before
         if delta < 0:
             publish_table_fx(
@@ -1087,7 +1048,7 @@ def update_combatant(
                 from_ref=from_ref,
                 flavor=update.hit_flavor,
             )
-    if fx_on and update.defeated is True and not was_defeated:
+    if update.defeated is True and not was_defeated:
         publish_table_fx(session_id, "ko", fx_ref)
     adventure = AdventureRepo.get_by_id(db, game_session.adventure_id)
     campaign_id = adventure.campaign_id if adventure is not None else None
@@ -1128,10 +1089,6 @@ def clear_combat_state(db: DBSession, session_id: uuid.UUID, dm_email: str) -> i
         PermissionError: If the DM does not own the campaign.
     """
     game_session = get_session(db, session_id, dm_email)
-    # Plan 161 — a call nobody ruled on does not outlive its fight.
-    from services import turn_call_service
-
-    turn_call_service.close_for_session(db, session_id)
     # Plan 37 — clear the turn banner for EVERY attending PC, not just the
     # PCs who happen to be in the combatant list right now. Edge case the
     # narrower version missed: a PC was added to combat, became the active

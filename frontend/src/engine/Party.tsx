@@ -74,9 +74,7 @@ export function Party({
   /** Nameplates on (the default) or off — Tab on the table. */
   labels?: boolean;
 }) {
-  // Plan 162 — a token the DM has set aside is off the board (the page lists it in a tray).
-  const away = new Set(projection.tokens.filter((t) => t.aside).map((t) => t.id));
-  const figs = figures(map, projection).filter((f) => !away.has(f.id) && (!fog || f.kind === "pc" || fog.revealed(f.u, f.v)));
+  const figs = figures(map, projection).filter((f) => !fog || f.kind === "pc" || fog.revealed(f.u, f.v));
   const lamps = lights(map, projection).filter((l) => !fog || fog.revealed(l.u, l.v));
   // Plan 113 — a hit with a source is a strike: the attacker swings or casts, a bolt
   // crosses the room when they are apart, and the blow lands when it arrives.

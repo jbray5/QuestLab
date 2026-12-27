@@ -18,7 +18,7 @@ import { createPortal } from "react-dom";
 import {
   ArrowLeft, BookOpen, Brain, ChevronDown, ChevronRight, CircleStop, Clapperboard, Coins, Copy, Dices, Drama, Gamepad2, Lightbulb,
   Map as MapIcon, Maximize2, Megaphone, Minimize2, Moon, MoreHorizontal, Plus, QrCode, ScreenShare, ScrollText, Shield,
-  Skull, Smartphone, Sparkles, SquareArrowOutUpRight, Swords, Tent, Tv, Undo2, UserRound, Users, Warehouse, X,
+  Skull, Sparkles, SquareArrowOutUpRight, Swords, Tent, Tv, Undo2, UserRound, Users, Warehouse, X,
 } from "lucide-react";
 import { zoomable } from "../lib/lightbox";
 import { useParams, useNavigate, useSearchParams, Link } from "react-router-dom";
@@ -59,8 +59,6 @@ import { useDialogFocus } from "../hooks/useDialogFocus";
 import SessionNotesEditor from "../components/dm/SessionNotesEditor";
 import { tableApi } from "../api/table";
 import { useEventStream, type StreamEvent } from "../hooks/useEventStream";
-import TurnCallQueue from "../components/table/TurnCallQueue";
-import TurnTicker from "../components/table/TurnTicker";
 import MonsterStatBlock from "../components/MonsterStatBlock";
 import { FLAVORS } from "../engine/strikes";
 import { useInitiativeStore } from "../stores/useInitiativeStore";
@@ -837,10 +835,6 @@ export default function SessionHud() {
       if (evt.type === "pc.combat.updated" || evt.type === "session.combat.updated") {
         if (session?.id) void hydrateStore(session.id);
       }
-      // Plan 161 — a player sent a call from their phone, or took one back.
-      if (evt.type === "session.calls.updated" && session?.id) {
-        void qc.invalidateQueries({ queryKey: ["turn-calls", session.id] });
-      }
     },
     [qc, adventure?.campaign_id, session?.id, hydrateStore],
   );
@@ -967,14 +961,6 @@ export default function SessionHud() {
     queryKey: ["hud-table", sessionId],
     queryFn: () => tableApi.getState(sessionId!),
     enabled: !!sessionId,
-  });
-  // Plan 162 — the DM's own notes by round for the map on the table (the ticker shows them).
-  const saveRoundNotes = useMutation({
-    mutationFn: (notes: Record<string, string>) => tableApi.updateState(sessionId!, { round_notes: notes }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["hud-table", sessionId] });
-      void qc.invalidateQueries({ queryKey: ["table-state", sessionId] });
-    },
   });
   // Plan 69 — the QR belongs on the PROJECTOR: the HUD button toggles
   // table state; the projector overlay follows via SSE.
@@ -1227,16 +1213,6 @@ export default function SessionHud() {
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId, partyKey, charsReady, !!session]);
-
-  // Plan 162 — whether players' phones may send turn calls in this session's fights.
-  const callsOn = session?.player_calls !== false;
-  const setCalls = useMutation({
-    mutationFn: (on: boolean) => sessionsApi.update(sessionId!, { player_calls: on }),
-    onSuccess: (updated) => {
-      qc.setQueryData(["session", sessionId], updated);
-      void qc.invalidateQueries({ queryKey: ["turn-calls", sessionId] });
-    },
-  });
 
   // "Add to tonight": the PC joins the session's attendance and the turn order
   // (even mid-fight: the DM asked, and types their initiative).
@@ -2213,24 +2189,14 @@ export default function SessionHud() {
               >
                 <Dices size={15} aria-hidden /> {fightOn ? "Re-roll init" : "Start the fight"}
               </button>
-              {
-                // Rare picks behind a ⋯ menu (DESIGN.md §4): ending the fight clears the tracker.
+              {combatActive && (
+                // Rare, and it clears the tracker: behind a ⋯ menu (DESIGN.md §4).
                 <HudMenu
                   label="More combat actions"
                   icon={<MoreHorizontal size={16} aria-hidden />}
                   iconOnly
                   items={[
                     {
-                      // Plan 162 — a table that rolls its own dice switches turn calls off.
-                      key: "calls",
-                      label: callsOn ? "Phone actions: on" : "Phone actions: off",
-                      icon: <Smartphone size={16} />,
-                      hint: callsOn
-                        ? "In a fight, players can send what they do from their phones for you to rule on. Pick to switch it off for this session"
-                        : "Players' phones offer nothing to send; they still move their own token. Pick to switch it on for this session",
-                      onSelect: () => setCalls.mutate(!callsOn),
-                    },
-                    ...(!combatActive ? [] : [{
                       key: "end",
                       label: "End combat",
                       icon: <CircleStop size={16} />,
@@ -2241,10 +2207,10 @@ export default function SessionHud() {
                           void resetCombat();
                         }
                       },
-                    }]),
+                    },
                   ]}
                 />
-              }
+              )}
               {fightOn && (
                 <button
                   className="btn btn-ghost"
@@ -2464,18 +2430,6 @@ export default function SessionHud() {
             </CockpitPopover>
           )}
           </div>
-          {/* Plan 162 — the DM's own checklist for whoever is up. Nothing in it is sent anywhere. */}
-          {sessionId && (
-            <TurnTicker
-              sessionId={sessionId}
-              on={fightOn}
-              combatants={combatants}
-              activeId={storeActiveId}
-              round={round}
-              roundNotes={hudTable?.active_map_id ? hudTable.map_dress?.[hudTable.active_map_id]?.rounds : undefined}
-              onRoundNotes={hudTable?.active_map_id ? (notes) => saveRoundNotes.mutate(notes) : undefined}
-            />
-          )}
           {/* Combatant list */}
           {stripOpen && (
           <div
@@ -3300,11 +3254,6 @@ export default function SessionHud() {
             />
           </div>
         </div>
-      )}
-
-      {/* Plan 161 — what the players have sent from their phones, waiting on a ruling. */}
-      {sessionId && callsOn && (
-        <TurnCallQueue sessionId={sessionId} fight={persistedCombatants} onRuled={() => void hydrateStore(sessionId)} />
       )}
 
       {/* Plan 27 — DM Screen modal */}

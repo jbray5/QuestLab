@@ -35,9 +35,6 @@ class Session(SQLModel, table=True):
     # state while a fight is actually running, never from a stale roster
     # or a freshly-seeded prep tracker (Plan 41).
     combat_state: str = Field(default="idle", max_length=20)
-    # Plan 162 — whether players' phones may send what they do in a fight to the DM
-    # (turn calls, Plan 161). Off for a table that rolls its own dice in the room.
-    player_calls: bool = Field(default=True)
 
 
 class SessionCreate(BaseModel):
@@ -73,8 +70,6 @@ class SessionRead(BaseModel):
     attending_pc_ids: list[uuid.UUID] = Field(default_factory=list)
     status: SessionStatus
     actual_notes: Optional[str] = None
-    # Plan 162 — players' phones may send turn calls in this session's fights.
-    player_calls: bool = True
 
     model_config = {"from_attributes": True}
 
@@ -88,16 +83,6 @@ class SessionUpdate(BaseModel):
     attending_pc_ids: Optional[list[uuid.UUID]] = None
     status: Optional[SessionStatus] = None
     actual_notes: Optional[str] = None
-    # Plan 162 — switch players' turn calls on or off for this session.
-    player_calls: Optional[bool] = None
-
-    @field_validator("player_calls")
-    @classmethod
-    def _calls_on_or_off(cls, v: Optional[bool]) -> bool:
-        """The switch is on or off; null is not an answer."""
-        if v is None:
-            raise ValueError("player_calls is true or false.")
-        return v
 
 
 class SessionRunbook(SQLModel, table=True):

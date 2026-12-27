@@ -11,17 +11,13 @@ import {
   EyeOff,
   Hand,
   Layers,
-  LogOut,
   Moon,
   Plus,
-  Sparkles,
-  Undo2,
   Users,
   X,
 } from "lucide-react";
 
-import type { PlayerCharacter, TableToken } from "../../api/types";
-import { useInitiativeStore } from "../../stores/useInitiativeStore";
+import type { PlayerCharacter } from "../../api/types";
 import { EXITS } from "../../engine/passages";
 import {
   importScenePresets,
@@ -35,7 +31,6 @@ import FogAreaChips from "./FogAreaChips";
 import MapCanvas from "./MapCanvas";
 import TokenStates from "./TokenStates";
 import { useTableController } from "./useTableController";
-import { LampLighter } from "./LampLighter";
 
 /**
  * LiveBoardPane — the projected table, driven inline from the HUD (Plan 75).
@@ -82,10 +77,6 @@ export default function LiveBoardPane({ sessionId, campaignId, party }: Props) {
   // Plan 148 — the session's saved scenes (the same ones the 3D board keeps), one pick away.
   const [scenes, setScenes] = useState<ScenePreset[]>(() => loadScenePresets(sessionId));
   const scenesFile = useRef<HTMLInputElement>(null);
-  // Plan 162 — a renamed token renames the row it stands for in the turn order.
-  const fight = useInitiativeStore((s) => s.combatants);
-  const patchCombatant = useInitiativeStore((s) => s.patchCombatant);
-  const [trayName, setTrayName] = useState<string | null>(null);
   const btn: React.CSSProperties = { fontSize: "0.7rem", padding: "0.18rem 0.42rem" };
 
   if (!t.activeMap) {
@@ -159,13 +150,6 @@ export default function LiveBoardPane({ sessionId, campaignId, party }: Props) {
         window.alert(`Imported, but these couldn't find their map (they set the light only):\n${unresolved.join("\n")}`);
       }
     });
-  }
-
-  /** Plan 162 — the row a token stands for takes its new name too, so both screens agree. */
-  function renamed(tok: TableToken, name: string) {
-    const rows = fight.filter((c) => !c.character_id);
-    const row = rows.find((c) => c.id === tok.ref_id) ?? rows.find((c) => c.name === tok.label);
-    if (row) void patchCombatant(row.id, { name });
   }
 
   /** A token let go over another floor's chip goes to that floor. */
@@ -258,17 +242,6 @@ export default function LiveBoardPane({ sessionId, campaignId, party }: Props) {
             <Hand {...ICO} /> Stand down: {g}
           </button>
         ))}
-        {t.waitingHere.length > 0 && (
-          <button
-            className="btn"
-            style={btn}
-            data-testid="show-waiting"
-            title="Every token with a dashed ring is on your screen only. This puts them all on the players' screens at once"
-            onClick={() => t.showWaiting()}
-          >
-            <Eye {...ICO} /> Show the players ({t.waitingHere.length})
-          </button>
-        )}
         <span style={{ marginLeft: "auto", display: "inline-flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
           <label
             style={{ fontSize: "0.68rem", color: "var(--muted)", display: "flex", gap: 4, alignItems: "center" }}
@@ -282,31 +255,6 @@ export default function LiveBoardPane({ sessionId, campaignId, party }: Props) {
               <CloudFog {...ICO} /> Hide all ({revealedCount})
             </button>
           )}
-          {t.lampWaits && <LampLighter glow={t.lampGlow} onSet={t.setLampGlow} />}
-          {t.lampMarked && (
-            <label
-              style={{ fontSize: "0.68rem", color: "var(--muted)", display: "flex", gap: 4, alignItems: "center" }}
-              title="Fills one of the lamp's two carvings with flat black, on every screen. Nothing else changes"
-            >
-              <input type="checkbox" data-testid="mark-toggle" checked={!!t.dress.mark} onChange={(e) => t.setDress({ mark: e.target.checked })} />
-              Dark carving
-            </label>
-          )}
-          <button
-            className={t.dress.look === "lines" ? "btn" : "btn btn-ghost"}
-            style={btn}
-            data-testid="look-toggle"
-            aria-pressed={t.dress.look === "lines"}
-            disabled={t.peeking}
-            title={
-              t.dress.look === "lines"
-                ? "Back to the map as it is, on every screen"
-                : "Draws this map as glowing lines on black, on every screen. Only this map; the others stay as they are"
-            }
-            onClick={() => t.setDress({ look: t.dress.look === "lines" ? null : "lines" })}
-          >
-            <Sparkles {...ICO} /> Dream
-          </button>
           <label
             style={{ display: "flex", alignItems: "center", gap: 4, fontSize: "0.66rem", color: "var(--muted)" }}
             title="Darkness — the lantern clock"
@@ -364,7 +312,6 @@ export default function LiveBoardPane({ sessionId, campaignId, party }: Props) {
             }}
             onTokenDrop={dropOnFloor}
             onTokenRemove={t.removeToken}
-            look={t.peeking ? null : (t.dress.look ?? null)}
           />
         </div>
 
@@ -569,32 +516,7 @@ export default function LiveBoardPane({ sessionId, campaignId, party }: Props) {
               }}
             >
               <span style={{ width: 7, height: 7, borderRadius: "50%", background: DOT[tok.kind] ?? DOT.custom }} />
-              <span style={tok.aside ? { opacity: 0.55, textDecoration: "line-through" } : undefined}>{tok.label}</span>
-              {tok.dm_tag && <span style={{ color: "var(--gold)" }}>{tok.dm_tag}</span>}
-              {tok.kind === "pc" && !tok.stage && (
-                <button
-                  onClick={() => t.setAside(tok.id, !tok.aside)}
-                  aria-label={tok.aside ? `Bring ${tok.label} back to the board` : `Set ${tok.label} aside`}
-                  title={tok.aside ? "Off the board. Tap to bring back" : "Take off the board, into the tray every screen shows"}
-                  style={{ background: "none", border: 0, color: tok.aside ? "var(--accent-text)" : "var(--muted)", cursor: "pointer", padding: 0, lineHeight: 1 }}
-                >
-                  {tok.aside ? <Undo2 {...ICO} /> : <LogOut {...ICO} />}
-                </button>
-              )}
-              {tok.kind !== "pc" && !t.peeking && (
-                <button
-                  onClick={() => (tok.stage ? t.showWaiting([tok.id]) : t.keepBack(tok.id))}
-                  aria-label={tok.stage ? `Show ${tok.label} to the players` : `Take ${tok.label} off the players' screens`}
-                  title={
-                    tok.stage
-                      ? "Only you see this one. Tap to show the players"
-                      : "The players see this one. Tap to take it off their screens (it stays here for you)"
-                  }
-                  style={{ background: "none", border: 0, color: tok.stage ? "var(--accent-text)" : "var(--muted)", cursor: "pointer", padding: 0, lineHeight: 1 }}
-                >
-                  {tok.stage ? <EyeOff {...ICO} /> : <Eye {...ICO} />}
-                </button>
-              )}
+              {tok.label}
               {manyFloors && (
                 <select
                   value=""
@@ -639,78 +561,10 @@ export default function LiveBoardPane({ sessionId, campaignId, party }: Props) {
           })}
       </div>
 
-      {/* Plan 153 — the tray: tokens with no place yet. Pick one, then tap the map. */}
-      {t.tray.length > 0 && (
-        <div
-          data-testid="token-tray"
-          style={{ display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center", fontSize: "0.68rem", color: "var(--muted)" }}
-        >
-          <span title="Not on the map and not on the players' screens. Pick one, then tap the map where it should appear">
-            Tray ({t.tray.length}):
-          </span>
-          {t.tray.map((tok) => (
-            <button
-              key={tok.id}
-              className={t.trayPick === tok.id ? "btn" : "btn btn-ghost"}
-              style={{ ...btn, borderStyle: "dashed" }}
-              aria-pressed={t.trayPick === tok.id}
-              disabled={t.peeking}
-              onClick={() => t.pickFromTray(t.trayPick === tok.id ? null : tok.id)}
-              title="Pick, then tap the map. The players see it from the moment it lands"
-            >
-              <Plus {...ICO} /> {tok.label}
-            </button>
-          ))}
-          {t.trayPick && <span style={{ color: "var(--accent-text)" }}>Now tap the map where it appears.</span>}
-        </div>
-      )}
-
-      {/* Plan 162 — set aside: off the board, in a tray every screen shows under this name. */}
-      {t.asideTokens.length > 0 && (
-        <div
-          data-testid="aside-tray"
-          style={{ display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center", fontSize: "0.68rem", color: "var(--muted)" }}
-        >
-          <input
-            value={trayName ?? t.state?.aside_label ?? ""}
-            placeholder="Set aside"
-            aria-label="The tray's name"
-            title="The name over this tray on every screen. Type one and press Enter"
-            maxLength={24}
-            onChange={(e) => setTrayName(e.target.value)}
-            onBlur={() => {
-              if (trayName !== null && trayName.trim() !== (t.state?.aside_label ?? "")) t.patchNow({ aside_label: trayName.trim() || null });
-              setTrayName(null);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-            }}
-            style={{ fontSize: "0.68rem", padding: "0.1rem 0.35rem", width: 96 }}
-          />
-          <span>({t.asideTokens.length}):</span>
-          {t.asideTokens.map((tok) => (
-            <button
-              key={tok.id}
-              className="btn btn-ghost"
-              style={btn}
-              onClick={() => t.setAside(tok.id, false)}
-              title="Off the board; the players see it in this tray. Tap to put it back where it stood"
-            >
-              <Undo2 {...ICO} /> {tok.label}
-            </button>
-          ))}
-        </div>
-      )}
-
       {/* Size and free-text states (what the rules have no column for), then scenes and the title card. */}
       <div style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <TokenStates
-            tokens={allTokens}
-            onWrite={(next) => t.patchNow({ tokens: next })}
-            party={party.map((pc) => ({ id: pc.id, name: pc.character_name }))}
-            onRenamed={renamed}
-          />
+          <TokenStates tokens={allTokens} onWrite={(next) => t.patchNow({ tokens: next })} />
         </div>
         <div style={{ display: "flex", gap: 6, alignItems: "center", fontSize: "0.68rem", color: "var(--muted)", minHeight: 30 }}>
             <select

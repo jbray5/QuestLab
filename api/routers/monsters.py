@@ -56,21 +56,21 @@ def list_monsters(
     if creature_type:
         ct = creature_type.lower()
         monsters = [m for m in monsters if m.creature_type.value.lower() == ct]
-    return [encounter_service.monster_read(m, user) for m in monsters]
+    return monsters
 
 
 @router.get("/monsters/{monster_id}", response_model=MonsterStatBlockRead)
 def get_monster(
     monster_id: uuid.UUID,
     db: DB,
-    user: CurrentUser,
+    _user: CurrentUser,
 ) -> MonsterStatBlockRead:
     """Fetch a single monster stat block by ID.
 
     Args:
         monster_id: UUID of the monster.
         db: Database session.
-        user: Authenticated DM email (the run note goes only to someone who may edit the row).
+        _user: Authenticated DM email.
 
     Returns:
         MonsterStatBlockRead with full stat block data.
@@ -79,7 +79,7 @@ def get_monster(
         HTTPException 404: If monster not found.
     """
     try:
-        return encounter_service.monster_read(encounter_service.get_monster(db, monster_id), user)
+        return encounter_service.get_monster(db, monster_id)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
 

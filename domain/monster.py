@@ -89,9 +89,6 @@ class MonsterStatBlock(SQLModel, table=True):
     # spoiler, so it never crosses a player-facing boundary (no /play payload,
     # no table projection) and renders on DM-private surfaces alone.
     dm_note: Optional[str] = Field(default=None, max_length=300)
-    # Plan 153 — how the DM means to run it at the table, in their own words.
-    # DM-only like ``dm_note``, and returned only to someone who may edit the row.
-    run_note: Optional[str] = Field(default=None, max_length=600)
     # JSON columns
     speed: Optional[dict] = Field(default=None, sa_column=Column(JSON, nullable=True))
     saving_throws: Optional[dict] = Field(default=None, sa_column=Column(JSON, nullable=True))
@@ -150,7 +147,6 @@ class MonsterStatBlockCreate(BaseModel):
     image_url: Optional[str] = None
     model_url: Optional[str] = None
     dm_note: Optional[str] = Field(default=None, max_length=300)
-    run_note: Optional[str] = Field(default=None, max_length=600)
 
     @field_validator("challenge_rating")
     @classmethod
@@ -203,7 +199,6 @@ class MonsterStatBlockRead(BaseModel):
     figure_url: Optional[str] = None
     model_url: Optional[str] = None
     dm_note: Optional[str] = None
-    run_note: Optional[str] = None
 
     model_config = {"from_attributes": True}
 
@@ -248,7 +243,6 @@ class MonsterStatBlockUpdate(BaseModel):
     figure_url: Optional[str] = None
     model_url: Optional[str] = None
     dm_note: Optional[str] = Field(default=None, max_length=300)
-    run_note: Optional[str] = Field(default=None, max_length=600)
 
     @field_validator("challenge_rating")
     @classmethod
