@@ -9,6 +9,7 @@ import { groundAt, toWorld } from "../maps";
 import { usePbr } from "../materials";
 import { insideWall, limbGeometry, mergeGeometries, outlineCentre, wallPlan, wallToward } from "./geom";
 import { useQuality } from "../quality";
+import { BEATS, CATCH, ringRound, sinceLit } from "./kindle";
 import { glowTexture } from "./leafArt";
 import { grove, seeThrough } from "./shader";
 import { silverLantern } from "./silver";
@@ -283,6 +284,8 @@ function Lantern({ map, lamp, index }: { map: MapDef; lamp: Lamp; index: number 
   useFrame(({ clock }, delta) => {
     burning.current ??= { a: new THREE.Color(), b: new THREE.Color(), two: 0, on: 0, bright: 1 };
     const burn = burning.current;
+    let waiting = false;
+    let flare = 0;
     if (!lamp.unlit) {
       burn.a.copy(own[0]);
       burn.b.copy(own[1]);
@@ -291,7 +294,16 @@ function Lantern({ map, lamp, index }: { map: MapDef; lamp: Lamp; index: number 
       burn.bright = 1;
     } else {
       const lit = grove.lit.value;
-      const ease = 1 - Math.exp(-Math.min(delta, 0.1) * 1.4);
+      // Plan 163 — inside a ring of stones it waits for their light to reach it, then catches with a flare.
+      const ring = ringRound(x, z);
+      if (ring) {
+        ring.held = true;
+        ring.heart.set(hangAt.x, hangAt.y + heart, hangAt.z);
+      }
+      const since = ring ? sinceLit(map.id, clock.elapsedTime, !!lit) : Infinity;
+      waiting = !!lit && since < CATCH;
+      flare = lit && since < CATCH + BEATS.flare ? 1 - (since - CATCH) / BEATS.flare : 0;
+      const ease = 1 - Math.exp(-Math.min(delta, 0.1) * (flare > 0 ? 7 : 1.4));
       if (lit) {
         // From dark it catches in its new colours at once; lit already, it turns from the old to the new.
         const turn = burn.on < 0.02 ? 1 : ease;
@@ -300,14 +312,14 @@ function Lantern({ map, lamp, index }: { map: MapDef; lamp: Lamp; index: number 
         burn.two += ((lit.second ? 1 : 0) - burn.two) * turn;
         burn.bright += ((lit.bright ?? 1) - burn.bright) * turn;
       }
-      burn.on += ((lit ? 1 : 0) - burn.on) * ease;
+      burn.on += ((lit && !waiting ? 1 : 0) - burn.on) * ease;
     }
     const t = clock.elapsedTime * 7 + seed;
     const f = 0.88 + 0.12 * (Math.sin(t) * 0.5 + Math.sin(t * 2.3) * 0.3 + Math.sin(t * 5.1) * 0.2);
     // A glint by day; the light of the place by night.
     const night = 1 - grove.day.value;
     // Indoors it is always the hour of lamps: pools of light, and the dark between them.
-    const power = (indoors ? 9 + 4 * night : 2.5 + 26 * night) * f * size * burn.on * burn.bright;
+    const power = (indoors ? 9 + 4 * night : 2.5 + 26 * night) * f * size * burn.on * burn.bright * (1 + 1.8 * flare * flare);
     // A lamp of two colours breathes from the one to the other and back.
     const breath = dual ? 0.5 + 0.5 * Math.sin(clock.elapsedTime * 0.55 + seed) : 1;
     const a = 1 - burn.two * 0.7 * (1 - breath);
@@ -329,7 +341,7 @@ function Lantern({ map, lamp, index }: { map: MapDef; lamp: Lamp; index: number 
     const seen = indoors ? 0.55 : night;
     if (halo.current) {
       halo.current.material.opacity = (0.16 + 0.5 * seen) * f * burn.on;
-      halo.current.scale.setScalar((1.1 + 1.5 * seen) * size);
+      halo.current.scale.setScalar((1.1 + 1.5 * seen) * size * (1 + 1.2 * flare * flare));
       halo.current.material.color.copy(burn.b).lerp(burn.a, 1 - burn.two * (1 - breath));
     }
     if (flame.current) {
