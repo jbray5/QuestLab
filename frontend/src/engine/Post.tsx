@@ -5,7 +5,6 @@ import { useEffect } from "react";
 import type * as THREE from "three";
 
 import { Film } from "./Film";
-import { Lines } from "./Lines";
 import { Shafts } from "./Shafts";
 import { shadowHold } from "./warming";
 
@@ -64,7 +63,6 @@ export function Post({
   fast = false,
   diorama = false,
   shafts = 0,
-  lines = false,
 }: {
   focus: THREE.Vector3 | [number, number, number] | null;
   cinema?: boolean;
@@ -72,8 +70,6 @@ export function Post({
   fast?: boolean;
   diorama?: boolean;
   shafts?: number;
-  /** Plan 162 — the table has asked for this map as outlines on black. In fast mode it is only turned down. */
-  lines?: boolean;
 }) {
   const target = focus && "x" in (focus as THREE.Vector3) ? ([(focus as THREE.Vector3).x, (focus as THREE.Vector3).y, (focus as THREE.Vector3).z] as [number, number, number]) : (focus as [number, number, number] | null);
   return (
@@ -90,7 +86,6 @@ export function Post({
         <HueSaturation saturation={diorama ? 0.2 : 0.14} />
         <BrightnessContrast brightness={0.01} contrast={diorama ? 0.16 : 0.09} />
         <Vignette eskil={false} offset={0.22} darkness={diorama ? 0.92 : 0.8} />
-        {lines ? <Lines plain={fast} /> : <></>}
         <SMAA />
         {/* Grain enough to break a smooth sky into film, not enough to see as dirt on it. */}
         {fast ? <></> : <Noise premultiply blendFunction={BlendFunction.SOFT_LIGHT} opacity={0.08} />}

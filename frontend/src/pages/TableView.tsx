@@ -7,7 +7,6 @@ import { api, apiBase } from "../api/client";
 import type { TableProjection } from "../api/types";
 import RemotePanel from "../components/table/RemotePanel";
 import { tableApi } from "../api/table";
-import AsideTray from "../components/table/AsideTray";
 import MapCanvas from "../components/table/MapCanvas";
 import JoinQr from "../components/table/JoinQr";
 import TurnSplash, { type SplashSubject } from "../components/table/TurnSplash";
@@ -315,12 +314,9 @@ export default function TableView() {
             deskLabels={remote}
             zoomable={remote}
             zoomCorner="left"
-            look={data.look ?? null}
           />
         </div>
       )}
-      {/* Plan 162 — whoever the DM has set aside from the board. */}
-      {data && !tracker && <AsideTray tokens={data.tokens} label={data.aside_label} big={!remote} />}
 
       {data && !tracker && !remote && <TurnCorner projection={data} />}
 

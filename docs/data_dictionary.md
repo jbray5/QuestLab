@@ -587,18 +587,6 @@ Do not log, export without authorisation, or include in error messages.
 
 A scene lamp (`battle_maps.scene.lamps[]`) gained `unlit` (default false): dark until its map has an entry above. The scene is player-visible, so an unlit lamp should not carry `colour` or `second`.
 
-### Table run tools (Plan 162, 0075)
-
-| Table | Column | Type | Nullable | Notes |
-|---|---|---|---|---|
-| sessions | player_calls | BOOLEAN | No | Default true. False: players' phones cannot send turn calls for this session (Plan 161's flow is off; they still move their own token). |
-| table_states | map_dress | JSON | Yes | An object, battle map id to `{look, mark, rounds}`. `look` is `"lines"` or absent; `mark` is true when the map's first carved lamp panel is filled in; `rounds` is the DM's own notes by round number (at most 20, 24 characters each). `look` and `mark` of the map being shown reach players; `rounds` never does. |
-| table_states | aside_label | VARCHAR(24) | Yes | The name of the tray that lists tokens set aside. Player-visible. |
-
-Token JSON (`table_states.tokens[]`) gained `dm_tag` (at most 32 characters, **DM-only**: blanked in the players' projection) and `aside` (true while the token is off the board and listed in the tray; its player cannot move it).
-
-A scene lamp gained `make` (`"silver"` or absent) and `marks` (0 to 2 carved panels); a room dress `ring` was added. Like the rest of a scene these are player-visible and say only what the map shows.
-
 ### turn_calls (Plan 161, 0074)
 
 What a player says their character does in a fight, for the DM to rule on. One row per call; nothing in it changes the game until `status` becomes `allowed`. No foreign keys on purpose (a call never blocks deleting a session or a character); `session_service.delete_session` removes a session's rows.

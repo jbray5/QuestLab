@@ -34,7 +34,6 @@ Dress = Literal[
     "quiet",
     "circle",
     "stones",
-    "ring",
 ]
 
 
@@ -122,10 +121,6 @@ class SceneLamp(_Part):
     # Dark until the DM lights it at the table (Plan 160). The light it then burns with is the
     # DM's choice at that moment and is no part of the scene.
     unlit: bool = False
-    # What it is made as: left out, the usual hung lantern. And how many small carved panels it
-    # carries (a table may fill one of them in; which, and why, is no part of the scene).
-    make: Optional[Literal["silver"]] = None
-    marks: int = Field(default=0, ge=0, le=2)
 
 
 class SceneRise(_Part):

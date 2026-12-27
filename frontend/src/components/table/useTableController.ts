@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type Npc, npcsApi } from "../../api/npcs";
 import { sessionsApi } from "../../api/sessions";
 import { tableApi } from "../../api/table";
-import type { BattleMap, LampGlow, MapDress, PlayerCharacter, TableStateRead, TableToken } from "../../api/types";
+import type { BattleMap, LampGlow, PlayerCharacter, TableStateRead, TableToken } from "../../api/types";
 import { floorsOf, tokensOnFloor } from "../../lib/floors";
 import { isHeld, rowsWithTokens, tokensDrawn, trayFor } from "../../lib/staging";
 import type { ScenePreset } from "../board/scenePresets";
@@ -83,7 +83,7 @@ export function useTableController(sessionId: string, campaignId: string, party:
   function applyLocal(partial: Partial<TableStateRead>) {
     qc.setQueryData<TableStateRead>(key, (prev) => (prev ? { ...prev, ...partial } : prev));
   }
-  function patchNow(partial: Partial<Omit<TableStateRead, "lamp_glow" | "map_dress">>) {
+  function patchNow(partial: Partial<Omit<TableStateRead, "lamp_glow">>) {
     applyLocal(partial);
     void tableApi.updateState(sessionId, partial).then(syncSiblings);
   }
@@ -106,25 +106,6 @@ export function useTableController(sessionId: string, campaignId: string, party:
     else delete all[liveMap.id];
     applyLocal({ lamp_glow: all });
     void tableApi.updateState(sessionId, { lamp_glow: glow }).then(syncSiblings);
-  }
-
-  /** Plan 162 — what is switched on for the map the players see: its look, its lamp's mark, round notes. */
-  const dress: MapDress = (liveMap && state?.map_dress?.[liveMap.id]) || {};
-  function setDress(change: { look?: "lines" | null; mark?: boolean; round_notes?: Record<string, string> }) {
-    if (!liveMap) return;
-    const next: MapDress = { ...dress };
-    if ("look" in change) next.look = change.look ?? null;
-    if ("mark" in change) next.mark = !!change.mark;
-    if ("round_notes" in change) next.rounds = change.round_notes ?? {};
-    applyLocal({ map_dress: { ...(state?.map_dress ?? {}), [liveMap.id]: next } });
-    void tableApi.updateState(sessionId, change).then(syncSiblings);
-  }
-  /** Plan 162 — the map the players see has a lamp with carved marks. */
-  const lampMarked = !!(liveMap?.scene as { lamps?: { marks?: number }[] } | undefined)?.lamps?.some((l) => (l?.marks ?? 0) > 0);
-  /** Plan 162 — tokens set aside from the board, whichever floor they were on. */
-  const asideTokens = (state?.tokens ?? []).filter((tok) => tok.aside && !tok.stage);
-  function setAside(id: string, aside: boolean) {
-    patchNow({ tokens: (state?.tokens ?? []).map((tok) => (tok.id === id ? { ...tok, aside: aside || null } : tok)) });
   }
 
   function toggleRegion(id: string) {
@@ -418,7 +399,7 @@ export function useTableController(sessionId: string, campaignId: string, party:
    * its map when it names another one. A scene never opens a hidden floor.
    */
   function applyScene(scene: ScenePreset) {
-    const patch: Partial<Omit<TableStateRead, "lamp_glow" | "map_dress">> = {
+    const patch: Partial<Omit<TableStateRead, "lamp_glow">> = {
       darkness: scene.darkness,
       weather: scene.weather ?? null,
       title: scene.title ?? "",
@@ -509,11 +490,6 @@ export function useTableController(sessionId: string, campaignId: string, party:
     lampWaits,
     lampGlow,
     setLampGlow,
-    dress,
-    setDress,
-    lampMarked,
-    asideTokens,
-    setAside,
     toggleRegion,
     addPartyTokens,
     regroupParty,

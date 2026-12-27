@@ -32,7 +32,6 @@ from domain.enums import CreatureSize
 from domain.table_state import (
     InitiativeEntry,
     LampGlow,
-    MapDress,
     TableFloor,
     TableMap,
     TableProjection,
@@ -165,29 +164,6 @@ def update_table_state(
             else:
                 lit[str(on_map)] = glow if isinstance(glow, dict) else glow.model_dump()
             patch["lamp_glow"] = lit or None
-
-    # Plan 162 — how the map on the table is drawn, its lamp's mark and the DM's round
-    # notes: each is kept for that one map and leaves every other map's alone.
-    dress_keys = [k for k in ("look", "mark", "round_notes") if k in patch]
-    if dress_keys:
-        changes = {k: patch.pop(k) for k in dress_keys}
-        on_map = patch.get("active_map_id", state.active_map_id)
-        if on_map is not None:
-            dressed = {k: dict(v) for k, v in (state.map_dress or {}).items()}
-            mine = MapDress.model_validate(dressed.get(str(on_map)) or {})
-            if "look" in changes:
-                mine.look = changes["look"]
-            if "mark" in changes:
-                mine.mark = bool(changes["mark"])
-            if "round_notes" in changes:
-                mine = MapDress(look=mine.look, mark=mine.mark, rounds=changes["round_notes"] or {})
-            if mine.look is None and not mine.mark and not mine.rounds:
-                dressed.pop(str(on_map), None)
-            else:
-                dressed[str(on_map)] = mine.model_dump()
-            patch["map_dress"] = dressed or None
-    if "aside_label" in patch:
-        patch["aside_label"] = (patch["aside_label"] or "").strip() or None
 
     # Normalize nested pydantic models (tokens) to plain JSON-able dicts.
     if "tokens" in patch and patch["tokens"] is not None:
@@ -644,9 +620,6 @@ def place_pc_token(
     mine = next((t for t in tokens if t.get("ref_id") == str(pc_id)), None)
     if mine is None:
         raise ValueError("Your token isn't on the table yet — ask your DM to place the party.")
-    # Plan 162 — a token the DM has set aside is off the board until they bring it back.
-    if mine.get("aside"):
-        raise ValueError("Your token is off the board right now.")
     shown = BattleMapRepo.get_by_id(db, state.active_map_id) if state.active_map_id else None
     # Plan 148 — a token on another floor isn't on the player's screen: it can't be moved blind.
     if mine.get("floor") and shown is not None:
@@ -822,9 +795,6 @@ def get_projection(db: DBSession, session_id: uuid.UUID) -> TableProjection:
     title = ""
     weather: str | None = None
     lamp_glow: LampGlow | None = None
-    look: str | None = None
-    mark = False
-    aside_label = ""
     revealed_exits: list[str] = []
 
     join_qr_on = False
@@ -834,7 +804,6 @@ def get_projection(db: DBSession, session_id: uuid.UUID) -> TableProjection:
         darkness = state.darkness
         title = state.title
         weather = state.weather
-        aside_label = getattr(state, "aside_label", None) or ""
         join_qr_on = bool(getattr(state, "join_qr_on", False))
         revealed_exits = [
             i.split(":", 1)[1]
@@ -876,12 +845,6 @@ def get_projection(db: DBSession, session_id: uuid.UUID) -> TableProjection:
                 lit = (getattr(state, "lamp_glow", None) or {}).get(str(battle_map.id))
                 if lit:
                     lamp_glow = LampGlow.model_validate(lit)
-                # Plan 162 — how this map is drawn, and its lamp's mark. The DM's round
-                # notes are in the same record and stay behind.
-                dress = (getattr(state, "map_dress", None) or {}).get(str(battle_map.id))
-                if dress:
-                    look = dress.get("look") or None
-                    mark = bool(dress.get("mark"))
                 revealed_ids = set(state.revealed_region_ids or [])
                 for region in battle_map.regions or []:
                     if region.get("id") in revealed_ids:
@@ -964,8 +927,6 @@ def get_projection(db: DBSession, session_id: uuid.UUID) -> TableProjection:
         token.floor = None
         # Plan 128 — the class crest stands in for a missing picture; never stored.
         token.class_name = None
-        # Plan 162 — the DM's own tag on a token is for the DM's screens only.
-        token.dm_tag = None
         if token.kind == "pc" and token.ref_id:
             pc = _pc_row(token.ref_id)
             if pc is not None:
@@ -994,9 +955,6 @@ def get_projection(db: DBSession, session_id: uuid.UUID) -> TableProjection:
         title=title,
         weather=weather,
         lamp_glow=lamp_glow,
-        look=look,
-        mark=mark,
-        aside_label=aside_label,
         active_token_ref=active_ref,
         defeated_refs=defeated_refs,
         combat_running=combat_running,

@@ -96,7 +96,7 @@ export interface Deck {
 }
 
 /** The ways a raised floor can be furnished (Plan 149). */
-export const DRESSES = ["tavern", "armoury", "larder", "kitchen", "hall", "common", "garden", "commons", "quiet", "circle", "stones", "ring"] as const;
+export const DRESSES = ["tavern", "armoury", "larder", "kitchen", "hall", "common", "garden", "commons", "quiet", "circle", "stones"] as const;
 export type Dress = (typeof DRESSES)[number];
 
 /** A way between heights (Plan 149): its centre line, its width, and the height at each end. */
@@ -188,10 +188,6 @@ export interface Lamp {
   hang: boolean;
   /** Dark until the DM lights it at the table (Plan 160). */
   unlit?: boolean;
-  /** What it is made as; left out, the usual hung lantern (Plan 162). */
-  make?: "silver";
-  /** How many small carved panels it carries. */
-  marks?: number;
 }
 
 /** The light the DM has put in a map's unlit lamps (Plan 160). */

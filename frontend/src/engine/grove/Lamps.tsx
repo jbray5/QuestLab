@@ -11,7 +11,6 @@ import { insideWall, limbGeometry, mergeGeometries, outlineCentre, wallPlan, wal
 import { useQuality } from "../quality";
 import { glowTexture } from "./leafArt";
 import { grove, seeThrough } from "./shader";
-import { silverLantern } from "./silver";
 
 /**
  * Lanterns (Plan 149): small warm lights that never cast a shadow. By day they
@@ -136,52 +135,6 @@ function LanternBody({ glow, cut, size }: { glow: THREE.Color; /** Indoors: cut 
   return <primitive object={body} scale={METRE * 1.5 * size} position={[0, -0.62 * size, 0]} />;
 }
 
-/** How tall the silver make stands, as a share of the lamp's size; its light burns in the middle of the open cage. */
-const SILVER = 0.5;
-
-/**
- * The silver make (Plan 162): no scan, no glass, nothing round it. Its carved
- * panels read as cut metal until the table fills one in, and then that one is
- * flat black: no glow, nothing moving.
- */
-function SilverBody({ size, marks }: { size: number; marks: number }) {
-  const made = useMemo(() => silverLantern(marks), [marks]);
-  const filled = useRef<THREE.Mesh>(null);
-  const open = useRef<THREE.Mesh>(null);
-  const cutMat = useMemo(() => new THREE.MeshStandardMaterial({ color: "#2c2f34", metalness: 0.4, roughness: 0.8 }), []);
-  const fillMat = useMemo(() => new THREE.MeshBasicMaterial({ color: "#000000", toneMapped: false, fog: false }), []);
-  useEffect(
-    () => () => {
-      made.body.dispose();
-      made.figures.forEach((g) => g.dispose());
-      made.full?.dispose();
-    },
-    [made],
-  );
-  useEffect(
-    () => () => {
-      cutMat.dispose();
-      fillMat.dispose();
-    },
-    [cutMat, fillMat],
-  );
-  useFrame(() => {
-    if (filled.current) filled.current.visible = grove.mark.value;
-    if (open.current) open.current.visible = !grove.mark.value;
-  });
-  return (
-    <group scale={SILVER * size} position={[0, -0.62 * size, 0]}>
-      <mesh geometry={made.body} castShadow receiveShadow>
-        <meshStandardMaterial vertexColors metalness={0.92} roughness={0.3} envMapIntensity={1.4} />
-      </mesh>
-      {made.figures.map((g, i) => (
-        <mesh key={i} ref={i === 0 ? open : undefined} geometry={g} material={cutMat} />
-      ))}
-      {made.full && <mesh ref={filled} geometry={made.full} material={fillMat} visible={false} />}
-    </group>
-  );
-}
-
 function Lantern({ map, lamp, index }: { map: MapDef; lamp: Lamp; index: number }) {
   const bark = usePbr("bark", [1, 1]);
   const [x, z] = toWorld(map, lamp.u, lamp.v);
@@ -197,9 +150,6 @@ function Lantern({ map, lamp, index }: { map: MapDef; lamp: Lamp; index: number 
   const onFloor = useRef<THREE.SpotLight>(null);
   const aim = useMemo(() => new THREE.Object3D(), []);
   const size = lamp.scale;
-  const silver = lamp.make === "silver";
-  // Where it burns, against where it hangs from: the scanned lantern's flame, or the middle of the open cage.
-  const heart = silver ? (-0.62 + SILVER * 0.6) * size : -0.36 * size;
   const { fast } = useQuality();
   // A great lamp under a roof is the one light of its room: what stands round it throws a shadow.
   const great = indoors && size >= GREAT && !fast;
@@ -347,30 +297,26 @@ function Lantern({ map, lamp, index }: { map: MapDef; lamp: Lamp; index: number 
         <mesh geometry={pole} material={holder} castShadow={!indoors} />
       )}
       <group position={hangAt}>
-        {silver ? (
-          <SilverBody size={size} marks={lamp.marks ?? 0} />
-        ) : (
-          <Optional>
-            <Suspense fallback={null}>
-              <LanternBody glow={glow} size={size} cut={indoors && lamp.hang ? (map.hollow?.up ?? 0) + 0.3 : undefined} />
-            </Suspense>
-          </Optional>
-        )}
-        <mesh ref={flame} position={[0, heart, 0]}>
+        <Optional>
+          <Suspense fallback={null}>
+            <LanternBody glow={glow} size={size} cut={indoors && lamp.hang ? (map.hollow?.up ?? 0) + 0.3 : undefined} />
+          </Suspense>
+        </Optional>
+        <mesh ref={flame} position={[0, -0.36 * size, 0]}>
           <sphereGeometry args={[0.045 * size, 10, 8]} />
           <meshBasicMaterial toneMapped={false} />
         </mesh>
-        <sprite ref={halo} position={[0, heart, 0]} renderOrder={7}>
+        <sprite ref={halo} position={[0, -0.36 * size, 0]} renderOrder={7}>
           <spriteMaterial map={haloTex} color={colour} transparent blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} fog={false} />
         </sprite>
-        <pointLight ref={light} position={[0, heart, 0]} color={colour} intensity={3} distance={(indoors ? 8 : 11) * (0.6 + 0.4 * size)} decay={1.7} castShadow={false} />
+        <pointLight ref={light} position={[0, -0.36 * size, 0]} color={colour} intensity={3} distance={(indoors ? 8 : 11) * (0.6 + 0.4 * size)} decay={1.7} castShadow={false} />
         {great && (
           <>
-            <primitive object={aim} position={[0, heart - 4, 0]} />
+            <primitive object={aim} position={[0, -0.36 * size - 4, 0]} />
             <spotLight
               ref={onFloor}
               target={aim}
-              position={[0, heart, 0]}
+              position={[0, -0.36 * size, 0]}
               color={colour}
               intensity={3}
               angle={1.42}
@@ -389,8 +335,8 @@ function Lantern({ map, lamp, index }: { map: MapDef; lamp: Lamp; index: number 
         )}
         {dual && (
           <>
-            <pointLight ref={other} position={[0, heart + 0.16 * size, 0]} color={lamp.second ?? colour} intensity={0} distance={11 * (0.6 + 0.4 * size)} decay={1.7} castShadow={false} />
-            <group position={[0, heart, 0]}>
+            <pointLight ref={other} position={[0, -0.2 * size, 0]} color={lamp.second ?? colour} intensity={0} distance={11 * (0.6 + 0.4 * size)} decay={1.7} castShadow={false} />
+            <group position={[0, -0.36 * size, 0]}>
               <Motes burning={burning} reach={1.1 * size} />
             </group>
           </>

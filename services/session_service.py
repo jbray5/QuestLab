@@ -319,33 +319,7 @@ def update_session(
     _assert_session_owner(db, game_session, dm_email)
     if update.attending_pc_ids is not None:
         _require_campaign_pcs(db, game_session.adventure_id, update.attending_pc_ids)
-    was_on = getattr(game_session, "player_calls", True) is not False
-    updated = SessionRepo.update(db, game_session, update)
-    if was_on != (updated.player_calls is not False):
-        _calls_switched(db, updated)
-    return updated
-
-
-def _calls_switched(db: DBSession, game_session: GameSession) -> None:
-    """Tell a running fight's phones that turn calls were switched on or off (Plan 162).
-
-    Switching off also answers whatever was still waiting, so no player is left
-    looking at a call nobody will rule on.
-
-    Args:
-        db: Active database session.
-        game_session: The session, after the change.
-    """
-    from services import turn_call_service
-
-    if game_session.player_calls is False:
-        turn_call_service.close_for_session(
-            db, game_session.id, note="The DM is taking actions at the table."
-        )
-    campaign_id = get_campaign_id_for_adventure(db, game_session.adventure_id)
-    for row in SessionCombatantRepo.list_for_session(db, game_session.id):
-        if row.character_id:
-            publish_pc_combat_updated(row.character_id, campaign_id)
+    return SessionRepo.update(db, game_session, update)
 
 
 def cascade_session_children(db: DBSession, session_id: uuid.UUID) -> None:
