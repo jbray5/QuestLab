@@ -123,6 +123,16 @@ use fresh emails, because service tests share one session-scoped engine and serv
   - A Patreon sign-in refreshes the membership.
   - **Admin comp:** admin-only, toggles both ways, shows in the beta overview, and an unknown
     email is a 404.
+- **Waiting tokens (Plan 153):** `tests/test_services/test_plan153_table_staging.py` and
+  `tests/test_api/test_plan153_table_staging_api.py`.
+  - A token with a stage is absent from the projection's JSON (id, label, group and effects
+    searched for as text), from the turn order, glow and defeated marks, from the phone's order,
+    from turn events and from table effects. An unknown stage keeps it back.
+  - One waiting token keeps one row of its name back, not all of them.
+  - Show (all, a group, some ids) and place (clamped to the picture, tray only) are DM-only.
+  - A waiting token does not move or change floor when the table changes map.
+  - A monster's run note is returned to its author only.
+  - **Any new player-reachable read of tokens or combat rows needs a case here.**
 
 ## Running Tests
 ```bash

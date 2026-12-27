@@ -4,8 +4,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type Npc, npcsApi } from "../../api/npcs";
 import { sessionsApi } from "../../api/sessions";
 import { tableApi } from "../../api/table";
-import type { BattleMap, PlayerCharacter, TableStateRead, TableToken } from "../../api/types";
+import type { BattleMap, LampGlow, MapDress, PlayerCharacter, TableStateRead, TableToken } from "../../api/types";
 import { floorsOf, tokensOnFloor } from "../../lib/floors";
+import { isHeld, rowsWithTokens, tokensDrawn, trayFor } from "../../lib/staging";
 import type { ScenePreset } from "../board/scenePresets";
 
 export type CanvasMode = "ping" | "place" | "reveal" | "hide";
@@ -67,7 +68,13 @@ export function useTableController(sessionId: string, campaignId: string, party:
   const activeMap: BattleMap | null = peekMap ?? liveMap;
   /** New tokens stand on the floor the DM is looking at. */
   const floorStamp: { floor?: string } = floors.length > 0 && activeMap ? { floor: activeMap.id } : {};
-  const tokensHere = tokensOnFloor(state?.tokens ?? [], floors, activeMap?.id ?? null);
+  // Plan 153 — less the tray, and less anything set up for a different map.
+  const tokensHere = tokensDrawn(tokensOnFloor(state?.tokens ?? [], floors, activeMap?.id ?? null), activeMap?.id ?? null);
+  /** Plan 153 — standing on this map, on the DM's screens only. */
+  const waitingHere = peeking ? [] : tokensHere.filter(isHeld);
+  /** Plan 153 — not placed yet. */
+  const tray = trayFor(state?.tokens ?? [], activeMap?.id ?? null);
+  const [trayPick, setTrayPick] = useState<string | null>(null);
 
   function syncSiblings() {
     void qc.invalidateQueries({ queryKey: ["hud-table", sessionId] });
@@ -76,7 +83,7 @@ export function useTableController(sessionId: string, campaignId: string, party:
   function applyLocal(partial: Partial<TableStateRead>) {
     qc.setQueryData<TableStateRead>(key, (prev) => (prev ? { ...prev, ...partial } : prev));
   }
-  function patchNow(partial: Partial<TableStateRead>) {
+  function patchNow(partial: Partial<Omit<TableStateRead, "lamp_glow" | "map_dress">>) {
     applyLocal(partial);
     void tableApi.updateState(sessionId, partial).then(syncSiblings);
   }
@@ -87,6 +94,37 @@ export function useTableController(sessionId: string, campaignId: string, party:
       () => void tableApi.updateState(sessionId, { darkness: v }).then(syncSiblings),
       180,
     );
+  }
+
+  /** Plan 160 — the map the players see has a lamp that waits for the DM to light it. */
+  const lampWaits = !!(liveMap?.scene as { lamps?: { unlit?: boolean }[] } | undefined)?.lamps?.some((l) => l?.unlit === true);
+  const lampGlow: LampGlow | null = liveMap ? (state?.lamp_glow?.[liveMap.id] ?? null) : null;
+  function setLampGlow(glow: LampGlow | null) {
+    if (!liveMap) return;
+    const all = { ...(state?.lamp_glow ?? {}) };
+    if (glow) all[liveMap.id] = glow;
+    else delete all[liveMap.id];
+    applyLocal({ lamp_glow: all });
+    void tableApi.updateState(sessionId, { lamp_glow: glow }).then(syncSiblings);
+  }
+
+  /** Plan 162 — what is switched on for the map the players see: its look, its lamp's mark, round notes. */
+  const dress: MapDress = (liveMap && state?.map_dress?.[liveMap.id]) || {};
+  function setDress(change: { look?: "lines" | null; mark?: boolean; round_notes?: Record<string, string> }) {
+    if (!liveMap) return;
+    const next: MapDress = { ...dress };
+    if ("look" in change) next.look = change.look ?? null;
+    if ("mark" in change) next.mark = !!change.mark;
+    if ("round_notes" in change) next.rounds = change.round_notes ?? {};
+    applyLocal({ map_dress: { ...(state?.map_dress ?? {}), [liveMap.id]: next } });
+    void tableApi.updateState(sessionId, change).then(syncSiblings);
+  }
+  /** Plan 162 — the map the players see has a lamp with carved marks. */
+  const lampMarked = !!(liveMap?.scene as { lamps?: { marks?: number }[] } | undefined)?.lamps?.some((l) => (l?.marks ?? 0) > 0);
+  /** Plan 162 — tokens set aside from the board, whichever floor they were on. */
+  const asideTokens = (state?.tokens ?? []).filter((tok) => tok.aside && !tok.stage);
+  function setAside(id: string, aside: boolean) {
+    patchNow({ tokens: (state?.tokens ?? []).map((tok) => (tok.id === id ? { ...tok, aside: aside || null } : tok)) });
   }
 
   function toggleRegion(id: string) {
@@ -237,7 +275,8 @@ export function useTableController(sessionId: string, campaignId: string, party:
     const live = await sessionsApi.getCombatState(sessionId).catch(() => combat);
     if (!live) return;
     qc.setQueryData(["board-combat", sessionId], live);
-    const existingRefs = new Set(state.tokens.map((t) => t.ref_id).filter(Boolean));
+    // Plan 153 — a token set up ahead of the fight stands for its row by name, so it is not made twice.
+    const existingRefs = rowsWithTokens(state.tokens, live.combatants);
     // ref_id = SessionCombatant.id so HP bars + turn glow track monsters too (Plan 44).
     const fresh: TableToken[] = live.combatants
       .filter((c) => !c.character_id && !existingRefs.has(c.id))
@@ -313,7 +352,31 @@ export function useTableController(sessionId: string, campaignId: string, party:
     patchNow({ active_map_id: mapId, tokens: moved });
   }
 
+  /** Plan 153 — take the server's copy after it rewrote the tokens itself. */
+  function takeFresh(fresh: TableStateRead) {
+    qc.setQueryData<TableStateRead>(key, fresh);
+    syncSiblings();
+  }
+  /** Plan 153 — every token waiting on this map appears on the players' screens at once; or just `ids`. */
+  function showWaiting(ids?: string[]) {
+    void tableApi.showWaiting(sessionId, ids).then(takeFresh);
+  }
+  /** Plan 153 — take a token off the players' screens. It stays where it stands, for the DM alone. */
+  function keepBack(tokenId: string) {
+    if (!state || !activeMap) return;
+    patchNow({
+      tokens: state.tokens.map((t) => (t.id === tokenId ? { ...t, stage: "held" as const, floor: activeMap.id } : t)),
+    });
+  }
+
   function onCanvasDown(x: number, y: number) {
+    // Plan 153 — a token picked from the tray lands where the next tap falls.
+    if (trayPick) {
+      const id = trayPick;
+      setTrayPick(null);
+      if (!peeking) void tableApi.placeFromTray(sessionId, id, x, y).then(takeFresh);
+      return;
+    }
     // Plan 148 — pings and fog are for the map the players see. On a floor only
     // the DM is looking at, a tap can still drop a marker.
     if (peeking && mode !== "place") return;
@@ -355,7 +418,7 @@ export function useTableController(sessionId: string, campaignId: string, party:
    * its map when it names another one. A scene never opens a hidden floor.
    */
   function applyScene(scene: ScenePreset) {
-    const patch: Partial<TableStateRead> = {
+    const patch: Partial<Omit<TableStateRead, "lamp_glow" | "map_dress">> = {
       darkness: scene.darkness,
       weather: scene.weather ?? null,
       title: scene.title ?? "",
@@ -433,10 +496,24 @@ export function useTableController(sessionId: string, campaignId: string, party:
     sendToFloor,
     applyScene,
     tokensHere,
+    waitingHere,
+    showWaiting,
+    keepBack,
+    tray,
+    trayPick,
+    pickFromTray: setTrayPick,
     mode,
     setMode,
     patchNow,
     setDarknessLive,
+    lampWaits,
+    lampGlow,
+    setLampGlow,
+    dress,
+    setDress,
+    lampMarked,
+    asideTokens,
+    setAside,
     toggleRegion,
     addPartyTokens,
     regroupParty,

@@ -119,10 +119,68 @@ over a hill.
 - **Trees.** `trees` stand on the map itself: a trunk radius and a height. Each
   is in leaf from its lowest bough up. One that comes between the camera and
   what it is looking at is cut down to a low stump.
+  The bark goes round a trunk about seven times for each square of its radius
+  (`wraps` in `Standing`, `engine/grove/Tree.tsx`) and each tree leans a little;
+  the leaves are forty small sprays a tree, widest a little over half way up
+  (`Leaves`, `engine/grove/Canopy.tsx`) (Plan 159).
 - **Rocks.** `rocks` are a point and half a width. Small ones are mossed
   stones; at 0.9 squares and up they are boulders.
 - **Fences.** `fences` are a line of points, a post at each, lashed to the next
   with two crossed poles.
+
+### A map cut from rock (Plan 156)
+
+A scene with a `bedrock` stands rock up round the open ground: for a map under
+the ground, or one walled in by cliffs.
+
+- **The plan.** `rows` is a coarse grid over the whole picture, one line of text
+  for each row and one hex digit for each cell: `0` open ground, `f` solid rock,
+  the digits between for a cell that is part of each. Two cells to the square is
+  plenty. The table smooths it, so the walls come out as curves, not steps.
+- **Walls.** Rock stands `h` squares high wherever the plan says, with a wall at
+  its edge: a foot that runs out onto the floor and a face that swells. Rock
+  that runs off the picture carries on three squares past it.
+- **A roof.** `roof` is its height at its highest. It springs from the top of
+  the walls and climbs with the distance from them, so a passage is low and a
+  wide room is high. `under` is an outline of the part that is roofed; left
+  out, all of it is.
+- **It is cut like a model.** Rock between the camera and what it is looking at
+  drops to a low rim, with its plan dark on the floor. The roof shows only from
+  under it, and lifts away as the camera climbs past the top of the walls.
+
+### Scanned furniture (Plan 158)
+
+Barrels, crates, chests, stools, tables and benches on a built floor are Poly Haven scans
+(CC0), packed small and served from `frontend/public/engine/models/`. To add one:
+
+1. Add its Poly Haven id to `MODELS` in `tools/props/pack_props.py` with the share of triangles
+   to keep and its texture size, and run `python tools/props/pack_props.py <id>` from the repo
+   root (`npm install` in `tools/figures` once, for `gltf-transform`). Keep the file under
+   500 KB.
+2. In `engine/grove/Dressing.tsx`, return `S("<id>", sx, sy, sz, yaw)` from the piece. The
+   three scales stretch the scan (its own size is in metres, printed by
+   `gltf-transform inspect`) to the size the piece is written to; keep a top's height where
+   the things stood on it expect it.
+
+### The last passes (Plan 157)
+
+After the scene is drawn the frame goes through `engine/Post.tsx`, in this order: ambient
+occlusion, light in the air, bloom, the focus pull, the film curve, the grade, the vignette,
+anti-aliasing, grain.
+
+- **The film curve** (`engine/Film.tsx`) folds over what is brighter than the screen can show
+  instead of cutting it off. Nothing under 0.76 of full white is touched, so a change to it
+  cannot darken a night map. If lamps start to look like flat patches again, check that
+  `<Film />` is still in the stack: the renderer's own `toneMapping` setting does nothing
+  under the post stack.
+- **Light in the air** (`engine/Shafts.tsx`) reads the sun's shadow map. It is on for a scene
+  that runs the day on the darkness dial and has leaves overhead, and off in fast mode. Its
+  strength is the `shafts` number `EngineTable` hands to `Post`.
+- **Shadows are drawn once a frame** (`ShadowsOnce` in `Post.tsx`). The renderer's
+  `shadowMap.autoUpdate` is off while the post stack is mounted and each frame asks for one
+  update. Anything new that draws the scene a second time in a frame gets the same maps, not
+  fresh ones. The warm-up holds them through `shadowHold` (`engine/warming.ts`) while shaders
+  build.
 
 ### A map that is the inside of one tree
 
@@ -162,6 +220,25 @@ A scene with a `hollow` is not a place with a tree on it: it is a tree.
 - **Under the ground.** A built map whose `light` is `torches` has bare earth
   and nothing growing, its lamps burn at full, and a woven wall has earth
   standing behind the stems.
+
+### Lamps the DM lights, and lamps that throw shadows (Plan 160)
+
+- **A lamp that starts dark.** A scene lamp with `unlit: true` gives no light when the map
+  opens: no flame, no glow, dark glass. On the HUD's Live tab (and the table console) a row
+  named **Lamp** appears next to the darkness dial whenever the map the players see has one.
+  The dark dot puts it out; each coloured dot lights it in that colour or pair of colours,
+  and it comes up over a couple of seconds on every screen. Picking another colour turns it
+  from the one to the other. The colours on offer are a fixed short list in
+  `components/table/LampLighter.tsx`, the same for every map.
+- **What the players are sent.** The light is table state (`table_states.lamp_glow`, by map),
+  not scene data. Until the DM lights the lamp the projection's `lamp_glow` is null, and an
+  unlit lamp should carry no `colour` or `second` in the scene. Each map keeps its own: change
+  floor and come back, and the lamp is as it was left.
+- **Shadows from a great lamp.** A lamp of `scale` 1.5 or more under a roof also lights the
+  floor through a second light that casts shadows, so its own frame and whatever stands round
+  it throw long shadows across the floor. It is a spot light aimed straight at the floor:
+  three's soft shadow maps (VSM, which the table uses) do not work for a light that shines
+  every way. Off in fast mode. See `engine/grove/Lamps.tsx`.
 
 ### A flat picture from a built scene
 

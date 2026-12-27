@@ -16,6 +16,8 @@ from domain.table_state import (
     TableProjection,
     TableStateRead,
     TableStateUpdate,
+    TokenPlaced,
+    TokensShown,
     TurnTokenMove,
 )
 from services import table_service
@@ -97,6 +99,54 @@ def stand_down_group(
         )
     try:
         return table_service.stand_down(db, session_id, user, group)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+
+
+@router.post("/sessions/{session_id}/table/show", response_model=TableStateRead)
+def show_waiting_tokens(
+    session_id: uuid.UUID, body: TokensShown, db: DB, user: CurrentUser
+) -> TableStateRead:
+    """Show the players tokens that were waiting on the map (Plan 153).
+
+    Args:
+        session_id: UUID of the session.
+        body: Which ones; empty for every token waiting on the map that is showing.
+        db: Database session.
+        user: Authenticated DM email.
+
+    Returns:
+        The refreshed TableStateRead.
+    """
+    try:
+        return table_service.show_tokens(db, session_id, user, ids=body.ids, group=body.group)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+
+
+@router.post("/sessions/{session_id}/table/place", response_model=TableStateRead)
+def place_tray_token(
+    session_id: uuid.UUID, body: TokenPlaced, db: DB, user: CurrentUser
+) -> TableStateRead:
+    """Drop a token from the DM's tray onto the map that is showing (Plan 153).
+
+    Args:
+        session_id: UUID of the session.
+        body: The token and where it lands.
+        db: Database session.
+        user: Authenticated DM email.
+
+    Returns:
+        The refreshed TableStateRead.
+    """
+    try:
+        return table_service.place_token(
+            db, session_id, user, body.id, body.x, body.y, keep_back=body.keep_back
+        )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
     except PermissionError as exc:

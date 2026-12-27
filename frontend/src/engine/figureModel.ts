@@ -550,10 +550,12 @@ function clipsFor(gltf: GltfLike, library: LibraryClip[], cacheKey: string): THR
  * hanging past the boots cannot make the figure shorter or float it; from the
  * bounding box for a rig-less prop.
  */
-function measure(root: THREE.Object3D): { height: number; bottom: number } {
+function measure(root: THREE.Object3D): { height: number; bottom: number; span: number } {
   root.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(root);
-  const fromBox = { height: box.isEmpty() ? 0 : box.max.y - box.min.y, bottom: box.isEmpty() ? 0 : box.min.y };
+  // How far the figure reaches across the floor, at its widest.
+  const span = box.isEmpty() ? 0 : Math.max(box.max.x - box.min.x, box.max.z - box.min.z);
+  const fromBox = { height: box.isEmpty() ? 0 : box.max.y - box.min.y, bottom: box.isEmpty() ? 0 : box.min.y, span };
   const head = findBone(root, "head");
   const feet = [findBone(root, "leftfoot"), findBone(root, "rightfoot"), findBone(root, "lefttoebase"), findBone(root, "righttoebase")].filter((b): b is THREE.Object3D => !!b);
   if (!head || !feet.length) return fromBox;
@@ -565,7 +567,7 @@ function measure(root: THREE.Object3D): { height: number; bottom: number } {
   const height = crown - footY;
   if (height < 1e-3) return fromBox;
   // Soles sit a little under the ankle joint; never below what the mesh actually reaches.
-  return { height, bottom: Math.max(fromBox.bottom, footY - 0.04 * height) };
+  return { height, bottom: Math.max(fromBox.bottom, footY - 0.04 * height), span };
 }
 
 /**
@@ -700,7 +702,30 @@ const NO_SHADOW = /hair|scalp|eyelash|lash|eyebrow|brow|tear|moisture|cornea|eye
 const TINY = /fingernail|toenail|^tear$|mouth cavity/i;
 const TINY_TRIS = 2500;
 
-export function fitFigure(gltf: GltfLike, library: LibraryClip[], heightUnits: number, cacheKey: string): Fitted {
+/** A figure this much wider than it is tall is fitted to its base, not its height. */
+const SPRAWL = 1.4;
+/** How far past its base such a figure may reach: legs spill a little over the rim. */
+const OVERHANG = 1.2;
+
+/**
+ * The scale that stands a figure on the table. Height decides it, except for a
+ * low, wide creature (a crab, a lizard): fitted by height alone it would sprawl
+ * across the neighbouring squares, so its span is held to the base it stands on.
+ */
+export function figureScale(height: number, span: number, heightUnits: number, baseUnits?: number): number {
+  if (height < 1e-3) return 1;
+  const byHeight = heightUnits / height;
+  if (!baseUnits || span < height * SPRAWL) return byHeight;
+  return Math.min(byHeight, (baseUnits * OVERHANG) / span);
+}
+
+export function fitFigure(
+  gltf: GltfLike,
+  library: LibraryClip[],
+  heightUnits: number,
+  cacheKey: string,
+  baseUnits?: number,
+): Fitted {
   dressFigure(gltf.scene);
   const body = cloneSkeleton(gltf.scene);
   body.traverse((o) => {
@@ -720,18 +745,25 @@ export function fitFigure(gltf: GltfLike, library: LibraryClip[], heightUnits: n
     mesh.castShadow = hairLike ? false : !(NO_SHADOW.test(names) && tris < 4000 && !texSkin);
     mesh.receiveShadow = true;
   });
-  const { height: raw, bottom } = measure(gltf.scene);
-  const scale = raw > 1e-3 ? heightUnits / raw : 1;
+  const { height: raw, bottom, span } = measure(gltf.scene);
+  const scale = figureScale(raw, span, heightUnits, baseUnits);
   const lift = -bottom * scale;
-  return { body, clips: clipsFor(gltf, library, cacheKey), scale, lift, height: heightUnits, forwardYaw: detectForwardYaw(body) };
+  const height = raw > 1e-3 ? raw * scale : heightUnits;
+  return { body, clips: clipsFor(gltf, library, cacheKey), scale, lift, height, forwardYaw: detectForwardYaw(body) };
 }
 
-/** The model at `url` (the Soldier when null), fitted to the table. Suspends while loading. */
-export function useFigure(url: string | null, heightFt: number): Fitted {
+/**
+ * The model at `url` (the Soldier when null), fitted to the table. Suspends while loading.
+ * `baseUnits` is the width of the base it stands on, in squares.
+ */
+export function useFigure(url: string | null, heightFt: number, baseUnits?: number): Fitted {
   const gltf = useGLTF(url ?? SOLDIER, true, true);
   const library = useClipLibrary();
   const heightUnits = Math.max(0.2, heightFt) / FT_PER_UNIT;
-  return useMemo(() => fitFigure(gltf, library, heightUnits, url ?? SOLDIER), [gltf, library, heightUnits, url]);
+  return useMemo(
+    () => fitFigure(gltf, library, heightUnits, url ?? SOLDIER, baseUnits),
+    [gltf, library, heightUnits, url, baseUnits],
+  );
 }
 
 /** Warm the cache for a model the table is about to show. */

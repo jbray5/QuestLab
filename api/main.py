@@ -51,6 +51,7 @@ from api.routers import (
     spells,
     stream,
     table,
+    turn_calls,
     uploads,
     waitlist,
 )
@@ -214,6 +215,7 @@ app.include_router(duels.router, prefix=_PREFIX)
 app.include_router(stream.router, prefix=_PREFIX)
 app.include_router(npcs.router, prefix=_PREFIX)
 app.include_router(combat_beats.router, prefix=_PREFIX)
+app.include_router(turn_calls.router, prefix=_PREFIX)
 app.include_router(battle_maps.router, prefix=_PREFIX)
 app.include_router(table.router, prefix=_PREFIX)
 app.include_router(shops.router, prefix=_PREFIX)

@@ -50,6 +50,12 @@ export const tableApi = {
     api.get<TableStateRead>(`/sessions/${sessionId}/table`),
   standDown: (sessionId: string, group: string) =>
     api.post<TableStateRead>(`/sessions/${sessionId}/table/stand-down`, { group }),
+  /** Plan 153 — show the players tokens that were waiting on the map: all of them, or just `ids`. */
+  showWaiting: (sessionId: string, ids?: string[]) =>
+    api.post<TableStateRead>(`/sessions/${sessionId}/table/show`, ids ? { ids } : {}),
+  /** Plan 153 — drop a token from the DM's tray onto the map (image pixels). */
+  placeFromTray: (sessionId: string, id: string, x: number, y: number) =>
+    api.post<TableStateRead>(`/sessions/${sessionId}/table/place`, { id, x, y }),
   updateState: (sessionId: string, data: TableStateUpdate) =>
     api.patch<TableStateRead>(`/sessions/${sessionId}/table`, data),
   /** Plan 149 — the shared screen moves whoever's turn it is (image pixels). */

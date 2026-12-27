@@ -524,7 +524,7 @@ A battle map is one picture with a grid. Since Plan 148 a map can be one floor o
 
 | Column | Type | Nullable | Notes |
 |---|---|---|---|
-| scene | JSON | Yes | What the immersive table builds on the map: raised floors (`decks`), ladders, stairs and bridges (`spans`), lengths of living wood (`limbs`), great trees (`trunks`), open country (Plan 152: `rises` for ground that stands higher or lower, `tracks` for roads, `trees`, `rocks`, `fences`), lanterns (`lamps`), leaves overhead (`canopy`), the room inside a great trunk (`hollow`: its wall, whole or woven (`weave`), doorways, roof, boards and how high it stands), how a floor is furnished (`dress`), a lamp's second colour and size (`second`, `scale`), where a party arrives (`landing`), the light, the air, and camera views. Shapes are picture fractions; heights are grid squares. Checked by `domain/map_scene.MapScene` (unknown keys refused, 48,000 bytes at most) and stored with defaults left out. **Player-visible**: it rides the table projection (`TableMap.scene`), so it must hold nothing the players' picture does not show. No PII |
+| scene | JSON | Yes | What the immersive table builds on the map: raised floors (`decks`), ladders, stairs and bridges (`spans`), lengths of living wood (`limbs`), great trees (`trunks`), open country (Plan 152: `rises` for ground that stands higher or lower, `tracks` for roads, `trees`, `rocks`, `fences`), the rock a map is cut from (Plan 156: `bedrock`, a plan of hex digits with a wall height and an optional roof), lanterns (`lamps`), leaves overhead (`canopy`), the room inside a great trunk (`hollow`: its wall, whole or woven (`weave`), doorways, roof, boards and how high it stands), how a floor is furnished (`dress`), a lamp's second colour and size (`second`, `scale`), where a party arrives (`landing`), the light, the air, and camera views. Shapes are picture fractions; heights are grid squares. Checked by `domain/map_scene.MapScene` (unknown keys refused, 48,000 bytes at most) and stored with defaults left out. **Player-visible**: it rides the table projection (`TableMap.scene`), so it must hold nothing the players' picture does not show. No PII |
 
 A map with a scene, or with `grid_drawn`, is a **free** map on the immersive table: figures stand exactly where their tokens are.
 
@@ -569,3 +569,68 @@ Do not log, export without authorisation, or include in error messages.
 | duels | ix_duels_campaign_id | campaign_id |
 | duels | ix_duels_host_pc_id | host_pc_id |
 | uploads | ix_uploads_owner_email | owner_email |
+
+
+### Waiting tokens and the run note (Plan 153, 0072)
+
+`table_states.tokens[]` gained `stage` (optional): `held` for a token standing on the map on the DM's screens only, `tray` for one not placed yet. A token with a stage is never in the players' projection, and neither is the combat row it stands for (`services/table_stage.py`). While it waits, its `floor` names the one map it was set up on; a map change leaves it where it is. Showing it clears `stage` (and `floor`, on a map without floors). Plan 154: `tokens[]` also gained `monster_id` (optional): the stat block a token stands for, which gives it its figure and art before a combat row does. DM-side: the projection always sends it as null.
+
+| Table | Column | Type | Nullable | Notes |
+|---|---|---|---|---|
+| monster_stat_blocks | run_note | VARCHAR(600) | Yes | How the DM means to run the creature. DM-only: the monster reads return it only to someone who may edit the row; on no player surface |
+
+### Lamps the DM lights (Plan 160, 0073)
+
+| Table | Column | Type | Nullable | Notes |
+|---|---|---|---|---|
+| table_states | lamp_glow | JSON | Yes | An object, battle map id to the light the DM has put in that map's unlit lamps: `colour` and optional `second` (six hex digits) and `bright` (0.2 to 2). Empty until the DM lights one. Written through `PATCH /sessions/{id}/table` as `lamp_glow` (one light, or null to put it out), which applies to the map on the table. The DM's read returns the whole object; **the players' projection carries only the entry of the map that is showing** (`TableProjection.lamp_glow`), and null before it is lit. No PII |
+
+A scene lamp (`battle_maps.scene.lamps[]`) gained `unlit` (default false): dark until its map has an entry above. The scene is player-visible, so an unlit lamp should not carry `colour` or `second`.
+
+### Table run tools (Plan 162, 0075)
+
+| Table | Column | Type | Nullable | Notes |
+|---|---|---|---|---|
+| sessions | player_calls | BOOLEAN | No | Default true. False: players' phones cannot send turn calls for this session (Plan 161's flow is off; they still move their own token). |
+| table_states | map_dress | JSON | Yes | An object, battle map id to `{look, mark, rounds}`. `look` is `"lines"` or absent; `mark` is true when the map's first carved lamp panel is filled in; `rounds` is the DM's own notes by round number (at most 20, 24 characters each). `look` and `mark` of the map being shown reach players; `rounds` never does. |
+| table_states | aside_label | VARCHAR(24) | Yes | The name of the tray that lists tokens set aside. Player-visible. |
+
+Token JSON (`table_states.tokens[]`) gained `dm_tag` (at most 32 characters, **DM-only**: blanked in the players' projection) and `aside` (true while the token is off the board and listed in the tray; its player cannot move it).
+
+A scene lamp gained `make` (`"silver"` or absent) and `marks` (0 to 2 carved panels); a room dress `ring` was added. Like the rest of a scene these are player-visible and say only what the map shows.
+
+### turn_calls (Plan 161, 0074)
+
+What a player says their character does in a fight, for the DM to rule on. One row per call; nothing in it changes the game until `status` becomes `allowed`. No foreign keys on purpose (a call never blocks deleting a session or a character); `session_service.delete_session` removes a session's rows.
+
+| Column | Type | Nullable | Notes |
+|---|---|---|---|
+| id | UUID | No | Primary key |
+| session_id | UUID | No | The game session. Indexed |
+| character_id | UUID | No | The character whose call it is. Indexed |
+| cost | VARCHAR(10) | No | `action`, `bonus`, `reaction` or `free` |
+| name | VARCHAR(80) | No | What it is ("Longsword"). For a spell, the spell's own name from the catalog |
+| kind | VARCHAR(20) | No | The turn kit's kind (`weapon`, `spell`, `heal`, `feature`, `basic` …). A label only |
+| detail | VARCHAR(160) | Yes | The option's numbers as the phone showed them |
+| targets | JSON | Yes | `[{"id": combat row id, "name": the name players saw}]` |
+| attack_total | INTEGER | Yes | The attack roll with its bonus, as the phone reported it |
+| attack_die | INTEGER | Yes | The d20 that was kept (20 is a critical hit, 1 a miss). DM-side only |
+| amount | INTEGER | Yes | Damage or healing rolled |
+| effect | VARCHAR(10) | No | What `amount` is: `damage`, `heal` or `none` |
+| damage_type | VARCHAR(30) | Yes | |
+| note | VARCHAR(240) | Yes | The player's own words to the DM |
+| character_spell_id | UUID | Yes | The spell row allowing it casts (slot spent, concentration started) |
+| slot_level | INTEGER | Yes | The slot that pays; null for a cantrip or a ritual |
+| ritual | BOOLEAN | No | |
+| feature_id | UUID | Yes | The tracked feature row allowing it spends |
+| feature_amount | INTEGER | No | How many uses or pool points |
+| off_turn | BOOLEAN | No | Sent on someone else's turn (a reaction) |
+| status | VARCHAR(10) | No | `waiting`, `allowed`, `refused`, `withdrawn`. Indexed |
+| dm_note | VARCHAR(240) | Yes | The DM's words back to the player |
+| result | JSON | Yes | What the DM applied: `[{"id", "name", "amount"}]` |
+| result_effect | VARCHAR(10) | Yes | `damage`, `heal` or `none` |
+| changed | BOOLEAN | No | The DM applied something other than what was sent |
+| created_at | TIMESTAMPTZ | No | |
+| resolved_at | TIMESTAMPTZ | Yes | |
+
+`note` and `dm_note` are free text typed at the table; treat as user content. A player's phone reads its own rows through `TurnCallView` (names and outcomes; never `attack_die`, a target's armour class or its hit points).
