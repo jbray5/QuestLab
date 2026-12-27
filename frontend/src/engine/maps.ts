@@ -96,7 +96,7 @@ export interface Deck {
 }
 
 /** The ways a raised floor can be furnished (Plan 149). */
-export const DRESSES = ["tavern", "armoury", "larder", "kitchen", "hall", "common", "garden", "commons", "quiet", "circle", "stones"] as const;
+export const DRESSES = ["tavern", "armoury", "larder", "kitchen", "hall", "common", "garden", "commons", "quiet", "circle", "stones", "ring"] as const;
 export type Dress = (typeof DRESSES)[number];
 
 /** A way between heights (Plan 149): its centre line, its width, and the height at each end. */
@@ -186,6 +186,19 @@ export interface Lamp {
   second?: string;
   scale: number;
   hang: boolean;
+  /** Dark until the DM lights it at the table (Plan 160). */
+  unlit?: boolean;
+  /** What it is made as; left out, the usual hung lantern (Plan 162). */
+  make?: "silver";
+  /** How many small carved panels it carries. */
+  marks?: number;
+}
+
+/** The light the DM has put in a map's unlit lamps (Plan 160). */
+export interface LampLight {
+  colour: string;
+  second?: string | null;
+  bright?: number;
 }
 
 /**
@@ -230,6 +243,23 @@ export interface Canopy {
   shafts: number;
   falling: number;
   leaf?: string;
+}
+
+/**
+ * The rock a place is cut from (Plan 156): a plan of where it stands, laid over the whole
+ * picture, with a wall at its edge and, when it has one, a roof over the open ground.
+ */
+export interface Bedrock {
+  /** The plan's size in cells, and how much rock is in each (0 open, 1 solid), row by row. */
+  cols: number;
+  rows: number;
+  cells: Float32Array;
+  /** How high the rock stands, in world units. */
+  h: number;
+  /** The roof's height at its highest. Left out, the place is open to the sky. */
+  roof?: number;
+  /** The part of the picture that is roofed, as an outline. Left out, all of it is. */
+  under?: [number, number][];
 }
 
 export interface MapDef {
@@ -317,6 +347,7 @@ export interface MapDef {
   lamps?: Lamp[];
   canopy?: Canopy;
   hollow?: Hollow;
+  bedrock?: Bedrock;
   /** The part of the picture that is map, [u0, v0, u1, v1]; outside it the picture fades into ground. */
   edge?: [number, number, number, number];
   groundTint?: string;
@@ -384,6 +415,10 @@ function insideBy(m: MapDef, pts: [number, number][], x: number, z: number): num
     const [ax, az] = toWorld(m, pts[i][0], pts[i][1]);
     const [bx, bz] = toWorld(m, pts[j][0], pts[j][1]);
     if (az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax) inside = !inside;
+    // A side that runs along the picture's own edge is not a side of the rise: the land carries on past it.
+    const [pu, pv] = pts[i];
+    const [qu, qv] = pts[j];
+    if ((pu === qu && (pu === 0 || pu === 1)) || (pv === qv && (pv === 0 || pv === 1))) continue;
     const dx = bx - ax;
     const dz = bz - az;
     const k = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1), 0, 1);
@@ -407,6 +442,8 @@ function landFrom(m: MapDef, x: number, z: number): number {
 
 /** Samples of the land per world unit, each way. */
 const LAND_PER_UNIT = 4;
+/** Samples on the picture's very edge are asked a hair inside it, so they still count as inside an outline that ends there. */
+const EDGE_IN = 0.9995;
 const LANDS = new WeakMap<MapDef, { nx: number; nz: number; y: Float32Array }>();
 
 /**
@@ -422,7 +459,7 @@ export function landAt(m: MapDef, u: number, v: number): number {
     const nx = Math.max(2, Math.round(m.w * LAND_PER_UNIT) + 1);
     const nz = Math.max(2, Math.round(m.h * LAND_PER_UNIT) + 1);
     const y = new Float32Array(nx * nz);
-    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) y[j * nx + i] = landFrom(m, (i / (nx - 1) - 0.5) * m.w, (j / (nz - 1) - 0.5) * m.h);
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) y[j * nx + i] = landFrom(m, (i / (nx - 1) - 0.5) * m.w * EDGE_IN, (j / (nz - 1) - 0.5) * m.h * EDGE_IN);
     grid = { nx, nz, y };
     LANDS.set(m, grid);
   }

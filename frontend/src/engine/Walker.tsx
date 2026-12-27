@@ -142,7 +142,7 @@ export function Walker({
   /** Stand the figure on a miniature's base: a dark disc with the ring round its rim (Plan 149). */
   base?: boolean;
 }) {
-  const fig = useFigure(model?.url ?? null, model?.heightFt ?? DEFAULT_HEIGHT_FT);
+  const fig = useFigure(model?.url ?? null, model?.heightFt ?? DEFAULT_HEIGHT_FT, size);
   const group = useRef<THREE.Group>(null);
   const pose = useRef<THREE.Group>(null);
   const ring = useRef<THREE.Mesh>(null);

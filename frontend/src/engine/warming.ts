@@ -35,3 +35,9 @@ function subscribe(hear: () => void): () => void {
 export function useWarming(): Warming {
   return useSyncExternalStore(subscribe, () => now);
 }
+
+/**
+ * Whether the shadow maps are being held as they are (Plan 157). The warm-up holds them while
+ * shaders build; the post stack, which otherwise asks for them once a frame, leaves them be.
+ */
+export const shadowHold = { held: false };

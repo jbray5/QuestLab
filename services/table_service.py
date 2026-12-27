@@ -17,7 +17,6 @@ picture, name and id cannot reach a player before the DM reveals it. A map's
 DM-only picture is never copied into the projection.
 """
 
-import re
 import uuid
 from typing import Optional
 
@@ -32,6 +31,8 @@ from db.repos.table_state_repo import TableStateRepo
 from domain.enums import CreatureSize
 from domain.table_state import (
     InitiativeEntry,
+    LampGlow,
+    MapDress,
     TableFloor,
     TableMap,
     TableProjection,
@@ -41,7 +42,8 @@ from domain.table_state import (
     Token,
 )
 from integrations.event_bus import publish_table_ping, publish_table_updated, recent_table_rolls
-from services import battle_map_service, session_service
+from services import battle_map_service, session_service, table_stage
+from services.table_stage import stem as _stem
 
 
 def get_table_state(db: DBSession, session_id: uuid.UUID, dm_email: str) -> TableStateRead:
@@ -96,6 +98,10 @@ def _rescale_tokens_for_map(
     moved: list[dict] = []
     for token in tokens:
         fresh = dict(token)
+        # Plan 153 — a waiting token was set up on one map and stays where it was put.
+        if table_stage.staged(fresh):
+            moved.append(fresh)
+            continue
         try:
             fresh["x"] = round(min(max(float(fresh.get("x", 0)) / ow, 0.0), 1.0) * nw, 2)
             fresh["y"] = round(min(max(float(fresh.get("y", 0)) / oh, 0.0), 1.0) * nh, 2)
@@ -147,6 +153,42 @@ def update_table_state(
             if on_shelf not in shelf:
                 patch["map_shelf"] = shelf + [on_shelf]
 
+    # Plan 160 — a lamp is lit, or put out, on the map the table is showing; every other
+    # map's lamps stay as they were.
+    if "lamp_glow" in patch:
+        glow = patch.pop("lamp_glow")
+        on_map = patch.get("active_map_id", state.active_map_id)
+        if on_map is not None:
+            lit = {k: dict(v) for k, v in (state.lamp_glow or {}).items()}
+            if glow is None:
+                lit.pop(str(on_map), None)
+            else:
+                lit[str(on_map)] = glow if isinstance(glow, dict) else glow.model_dump()
+            patch["lamp_glow"] = lit or None
+
+    # Plan 162 — how the map on the table is drawn, its lamp's mark and the DM's round
+    # notes: each is kept for that one map and leaves every other map's alone.
+    dress_keys = [k for k in ("look", "mark", "round_notes") if k in patch]
+    if dress_keys:
+        changes = {k: patch.pop(k) for k in dress_keys}
+        on_map = patch.get("active_map_id", state.active_map_id)
+        if on_map is not None:
+            dressed = {k: dict(v) for k, v in (state.map_dress or {}).items()}
+            mine = MapDress.model_validate(dressed.get(str(on_map)) or {})
+            if "look" in changes:
+                mine.look = changes["look"]
+            if "mark" in changes:
+                mine.mark = bool(changes["mark"])
+            if "round_notes" in changes:
+                mine = MapDress(look=mine.look, mark=mine.mark, rounds=changes["round_notes"] or {})
+            if mine.look is None and not mine.mark and not mine.rounds:
+                dressed.pop(str(on_map), None)
+            else:
+                dressed[str(on_map)] = mine.model_dump()
+            patch["map_dress"] = dressed or None
+    if "aside_label" in patch:
+        patch["aside_label"] = (patch["aside_label"] or "").strip() or None
+
     # Normalize nested pydantic models (tokens) to plain JSON-able dicts.
     if "tokens" in patch and patch["tokens"] is not None:
         patch["tokens"] = [t if isinstance(t, dict) else t.model_dump() for t in patch["tokens"]]
@@ -171,7 +213,11 @@ def update_table_state(
         if floor_ids and not same_board:
             arriving = patch["tokens"] if patch.get("tokens") is not None else state.tokens
             patch["tokens"] = [
-                dict(t) if t.get("floor") in floor_ids else {**t, "floor": str(switched_to.id)}
+                (
+                    dict(t)
+                    if t.get("floor") in floor_ids or table_stage.staged(t)
+                    else {**t, "floor": str(switched_to.id)}
+                )
                 for t in (arriving or [])
             ]
 
@@ -260,6 +306,115 @@ def stand_down(db: DBSession, session_id: uuid.UUID, dm_email: str, group: str) 
     return _save_tokens(db, session_id, state, tokens)
 
 
+def show_tokens(
+    db: DBSession,
+    session_id: uuid.UUID,
+    dm_email: str,
+    ids: Optional[list[str]] = None,
+    group: Optional[str] = None,
+) -> TableStateRead:
+    """Show the players tokens that were waiting on the map (Plan 153).
+
+    One action for the moment a set-up scene begins: every token standing on
+    the map that is showing appears on every screen at once. ``ids`` or
+    ``group`` narrow it to some of them. Tokens still in the tray have no place
+    on the map and are not touched: those are dropped in one at a time.
+
+    Args:
+        db: Active database session.
+        session_id: UUID of the game session.
+        dm_email: Email of the requesting DM.
+        ids: Only these tokens, when given.
+        group: Only this group's tokens, when given.
+
+    Returns:
+        The refreshed TableStateRead.
+
+    Raises:
+        ValueError: If the session has no table state.
+        PermissionError: If the DM does not own the campaign.
+    """
+    session_service.get_session(db, session_id, dm_email)
+    state = TableStateRepo.get_by_session(db, session_id)
+    if state is None:
+        raise ValueError("No table state for this session.")
+    here = str(state.active_map_id) if state.active_map_id else None
+    shown_map = BattleMapRepo.get_by_id(db, state.active_map_id) if state.active_map_id else None
+    has_floors = shown_map is not None and bool(battle_map_service.floors_of(db, shown_map))
+    wanted = set(ids) if ids is not None else None
+    tokens = []
+    for raw in state.tokens or []:
+        t = dict(raw)
+        waiting = t.get("stage") == table_stage.HELD and t.get("floor") in (None, here)
+        chosen = (wanted is None or t.get("id") in wanted) and (
+            group is None or t.get("group") == group
+        )
+        if waiting and chosen:
+            t["stage"] = None
+            # On a map without floors it is a token like any other from here on.
+            if not has_floors:
+                t["floor"] = None
+        tokens.append(t)
+    return _save_tokens(db, session_id, state, tokens)
+
+
+def place_token(
+    db: DBSession,
+    session_id: uuid.UUID,
+    dm_email: str,
+    token_id: str,
+    x: float,
+    y: float,
+    keep_back: bool = False,
+) -> TableStateRead:
+    """Drop a token from the DM's tray onto the map that is showing (Plan 153).
+
+    The players see it from the moment it lands, and not before, unless
+    ``keep_back`` leaves it waiting on the map.
+
+    Args:
+        db: Active database session.
+        session_id: UUID of the game session.
+        dm_email: Email of the requesting DM.
+        token_id: The tray token.
+        x: Where it lands, in image pixels.
+        y: Where it lands, in image pixels.
+        keep_back: Leave it on the DM's screens only.
+
+    Returns:
+        The refreshed TableStateRead.
+
+    Raises:
+        ValueError: If there is no map showing, or no such token in the tray.
+        PermissionError: If the DM does not own the campaign.
+    """
+    session_service.get_session(db, session_id, dm_email)
+    state = TableStateRepo.get_by_session(db, session_id)
+    shown_map = (
+        BattleMapRepo.get_by_id(db, state.active_map_id)
+        if state is not None and state.active_map_id
+        else None
+    )
+    if state is None or shown_map is None:
+        raise ValueError("There is no map on the table.")
+    tokens = [dict(t) for t in (state.tokens or [])]
+    mine = next(
+        (t for t in tokens if t.get("id") == token_id and t.get("stage") == table_stage.TRAY),
+        None,
+    )
+    if mine is None:
+        raise ValueError("That token is not in the tray.")
+    if shown_map.width and shown_map.height:
+        x = min(max(float(x), 0.0), float(shown_map.width))
+        y = min(max(float(y), 0.0), float(shown_map.height))
+    has_floors = bool(battle_map_service.floors_of(db, shown_map))
+    mine["x"] = float(x)
+    mine["y"] = float(y)
+    mine["stage"] = table_stage.HELD if keep_back else None
+    mine["floor"] = str(shown_map.id) if (keep_back or has_floors) else None
+    return _save_tokens(db, session_id, state, tokens)
+
+
 # Plan 111 — how tall a figure stands on the immersive table, in feet. The
 # engine scales a model's bounding box to this, so a bought model and a
 # Character Creator export stand right beside each other whatever their file
@@ -320,22 +475,6 @@ def height_ft_for_size(size: CreatureSize | str | None) -> float:
         return _SIZE_HEIGHT_FT[CreatureSize.MEDIUM]
 
 
-def _stem(name: str | None) -> str:
-    """A name reduced to what two spellings of the same creature share.
-
-    ``"Cultist 1"`` and a token labelled ``"Cultist"`` both become ``cultist``;
-    ``"Mira (ally, Large)"`` and ``"Mira (ally) - Large"`` both ``miraallylarge``.
-
-    Args:
-        name: A combatant name or a token label.
-
-    Returns:
-        Lower-case alphanumerics with any trailing number dropped.
-    """
-    flat = re.sub(r"[^a-z0-9]+", "", (name or "").lower())
-    return re.sub(r"\d+$", "", flat) or flat
-
-
 def _relink_tokens(tokens: list[Token], combatants: list) -> None:
     """Point orphaned foe tokens at the combatants they were made from.
 
@@ -393,9 +532,11 @@ def _resolve_figures(
 
     A PC token carries its character's ``model_url`` and a height from its
     race; a monster token, its stat block's ``model_url`` (through the
-    combatant it references) and a height from its size. Resolved on every
-    build, like conditions, so a model set after the token was placed shows
-    up on the next refresh. Tokens with nothing behind them stay bare.
+    combatant it references, or failing that the stat block the token itself
+    names, Plan 154) and a height from its size. Resolved on every build, like
+    conditions, so a model set after the token was placed shows up on the next
+    refresh. Tokens with nothing behind them stay bare. The token's own
+    ``monster_id`` is blanked here: it is the DM's and never sent.
 
     Args:
         db: Active database session.
@@ -406,9 +547,8 @@ def _resolve_figures(
     for token in tokens:
         token.model_url = None
         token.model_height_ft = None
-        if not token.ref_id:
-            continue
-        if token.kind == "pc":
+        named, token.monster_id = token.monster_id, None
+        if token.kind == "pc" and token.ref_id:
             try:
                 pc = CharacterRepo.get_by_id(db, uuid.UUID(token.ref_id))
             except ValueError:
@@ -417,7 +557,12 @@ def _resolve_figures(
                 token.model_url = pc.model_url
                 token.model_height_ft = height_ft_for_race(pc.race)
         elif token.kind in ("monster", "custom"):
-            monster_id = combatant_monster.get(token.ref_id)
+            monster_id = combatant_monster.get(token.ref_id) if token.ref_id else None
+            if monster_id is None and named:
+                try:
+                    monster_id = uuid.UUID(named)
+                except ValueError:
+                    monster_id = None
             if monster_id is None:
                 continue
             if monster_id not in monsters:
@@ -499,6 +644,9 @@ def place_pc_token(
     mine = next((t for t in tokens if t.get("ref_id") == str(pc_id)), None)
     if mine is None:
         raise ValueError("Your token isn't on the table yet — ask your DM to place the party.")
+    # Plan 162 — a token the DM has set aside is off the board until they bring it back.
+    if mine.get("aside"):
+        raise ValueError("Your token is off the board right now.")
     shown = BattleMapRepo.get_by_id(db, state.active_map_id) if state.active_map_id else None
     # Plan 148 — a token on another floor isn't on the player's screen: it can't be moved blind.
     if mine.get("floor") and shown is not None:
@@ -673,6 +821,10 @@ def get_projection(db: DBSession, session_id: uuid.UUID) -> TableProjection:
     darkness = 0.0
     title = ""
     weather: str | None = None
+    lamp_glow: LampGlow | None = None
+    look: str | None = None
+    mark = False
+    aside_label = ""
     revealed_exits: list[str] = []
 
     join_qr_on = False
@@ -682,13 +834,17 @@ def get_projection(db: DBSession, session_id: uuid.UUID) -> TableProjection:
         darkness = state.darkness
         title = state.title
         weather = state.weather
+        aside_label = getattr(state, "aside_label", None) or ""
         join_qr_on = bool(getattr(state, "join_qr_on", False))
         revealed_exits = [
             i.split(":", 1)[1]
             for i in (state.revealed_region_ids or [])
             if isinstance(i, str) and i.startswith("exit:")
         ]
-        tokens = [Token.model_validate(t) for t in (state.tokens or [])]
+        # Plan 153 — a token the players have not been shown is not sent at all.
+        tokens = [
+            Token.model_validate(t) for t in (state.tokens or []) if not table_stage.staged(t)
+        ]
         if state.active_map_id is not None:
             battle_map = BattleMapRepo.get_by_id(db, state.active_map_id)
             if battle_map is not None:
@@ -716,6 +872,16 @@ def get_projection(db: DBSession, session_id: uuid.UUID) -> TableProjection:
                     scene=battle_map.scene or None,
                     floors=_walkable_floors(db, battle_map),
                 )
+                # Plan 160 — only the light of the map that is showing, and only once lit.
+                lit = (getattr(state, "lamp_glow", None) or {}).get(str(battle_map.id))
+                if lit:
+                    lamp_glow = LampGlow.model_validate(lit)
+                # Plan 162 — how this map is drawn, and its lamp's mark. The DM's round
+                # notes are in the same record and stay behind.
+                dress = (getattr(state, "map_dress", None) or {}).get(str(battle_map.id))
+                if dress:
+                    look = dress.get("look") or None
+                    mark = bool(dress.get("mark"))
                 revealed_ids = set(state.revealed_region_ids or [])
                 for region in battle_map.regions or []:
                     if region.get("id") in revealed_ids:
@@ -737,6 +903,11 @@ def get_projection(db: DBSession, session_id: uuid.UUID) -> TableProjection:
     combat_round = int(getattr(game_session, "combat_round", 0) or 0) if game_session else 0
     combatant_monster: dict[str, uuid.UUID | None] = {}
     combatants = SessionCombatantRepo.list_for_session(db, session_id)
+    # Plan 153 — nor is the row such a token stands for: no name in the order,
+    # no glow, no "down" mark, until the DM shows it.
+    if state is not None:
+        unshown = table_stage.unshown_combatants(state.tokens or [], combatants)
+        combatants = [c for c in combatants if str(c.id) not in unshown]
     _relink_tokens(tokens, combatants)
     pc_rows: dict[str, object] = {}
 
@@ -793,6 +964,8 @@ def get_projection(db: DBSession, session_id: uuid.UUID) -> TableProjection:
         token.floor = None
         # Plan 128 — the class crest stands in for a missing picture; never stored.
         token.class_name = None
+        # Plan 162 — the DM's own tag on a token is for the DM's screens only.
+        token.dm_tag = None
         if token.kind == "pc" and token.ref_id:
             pc = _pc_row(token.ref_id)
             if pc is not None:
@@ -820,6 +993,10 @@ def get_projection(db: DBSession, session_id: uuid.UUID) -> TableProjection:
         darkness=darkness,
         title=title,
         weather=weather,
+        lamp_glow=lamp_glow,
+        look=look,
+        mark=mark,
+        aside_label=aside_label,
         active_token_ref=active_ref,
         defeated_refs=defeated_refs,
         combat_running=combat_running,

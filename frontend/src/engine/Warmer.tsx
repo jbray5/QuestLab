@@ -2,7 +2,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 
-import { setWarming } from "./warming";
+import { setWarming, shadowHold } from "./warming";
 
 /**
  * Has the shaders for whatever has just arrived built before it is first drawn.
@@ -99,6 +99,7 @@ export function Warmer() {
       }
       if (resting.current !== null) gl.shadowMap.autoUpdate = resting.current;
       resting.current = null;
+      shadowHold.held = false;
       setWarming(null);
     };
   }, [gl, internal]);
@@ -111,6 +112,7 @@ export function Warmer() {
       shadows.current = gl.shadowMap.autoUpdate;
       gl.shadowMap.autoUpdate = false;
       gl.shadowMap.needsUpdate = false;
+      shadowHold.held = true;
     };
     const build = () => {
       const target = gl.getRenderTarget();
@@ -138,6 +140,7 @@ export function Warmer() {
         gl.shadowMap.autoUpdate = shadows.current;
         gl.shadowMap.needsUpdate = true;
         shadows.current = null;
+        shadowHold.held = false;
       }
       tail.current = TAIL;
     };

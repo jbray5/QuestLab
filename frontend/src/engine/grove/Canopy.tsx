@@ -119,12 +119,16 @@ function Leaves({ map, canopy, sheet }: { map: MapDef; canopy: Canopy; sheet: TH
     (map.trees ?? []).forEach((t, ti) => {
       const [tx, tz] = toWorld(map, t.u, t.v);
       const foot = landAt(map, t.u, t.v);
-      for (let k = 0; k < (fast ? 8 : 16); k++) {
-        const id = ti * 23 + k;
+      // Many small sprays, not a few great ones: a leaf the length of a man is not a leaf.
+      for (let k = 0; k < (fast ? 14 : 40); k++) {
+        const id = ti * 41 + k;
         const a = rnd(id, 71) * Math.PI * 2;
-        const out = 0.6 + rnd(id, 72) * (2.4 + t.r * 3);
-        const s = 1.8 + rnd(id, 73) * 1.8;
-        dummy.position.set(tx + Math.cos(a) * out, foot + t.h * (0.38 + 0.42 * rnd(id, 74)), tz + Math.sin(a) * out);
+        const up = 0.34 + 0.6 * rnd(id, 74);
+        // The crown is widest a little over half its height and draws in above and below.
+        const wide = 0.5 + (2.2 + t.r * 3) * Math.sin(Math.PI * Math.min(1, (up - 0.3) / 0.68));
+        const out = 0.3 + rnd(id, 72) * wide;
+        const s = 1.1 + rnd(id, 73) * 1.3;
+        dummy.position.set(tx + Math.cos(a) * out, foot + t.h * up, tz + Math.sin(a) * out);
         dummy.rotation.set(-Math.PI / 2 + (rnd(id, 75) - 0.5) * 1.6, rnd(id, 76) * Math.PI * 2, (rnd(id, 77) - 0.5) * 0.9);
         dummy.scale.set(s, s, s);
         dummy.updateMatrix();

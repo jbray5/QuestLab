@@ -129,6 +129,12 @@ export default function MonsterStatBlock({ monster, onClose, onCopy, onEdit, onD
     mutationFn: (dm_note: string | null) => monstersApi.update(monster.id, { dm_note }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["monsters"] }),
   });
+  // Plan 153 — how the DM means to run it. Theirs alone; saved on blur.
+  const [runNote, setRunNote] = useState<string>(monster.run_note ?? "");
+  const saveRunNote = useMutation({
+    mutationFn: (run_note: string | null) => monstersApi.update(monster.id, { run_note }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["monsters"] }),
+  });
   // Plan 132 — the DM's own homebrew: a "Yours" chip, and Delete (refused while in use).
   const myEmail = useMyEmail();
   const mine = isMine(monster.created_by_email, myEmail);
@@ -192,6 +198,25 @@ export default function MonsterStatBlock({ monster, onClose, onCopy, onEdit, onD
       <span onBlur={() => saveNote.mutate(note)}>
         <ObsidianNoteInput value={note} onChange={setNote} />
       </span>
+    </label>
+  );
+
+  // Plan 153: DM-only, at the top of the card where it is read mid-fight.
+  const runNoteField = (
+    <label style={{ display: "block", fontSize: "0.8125rem", color: "var(--muted)", marginBottom: "0.5rem" }}>
+      How you run it <span style={{ fontWeight: 400 }}>(only you see this)</span>
+      <textarea
+        value={runNote}
+        maxLength={600}
+        rows={2}
+        onChange={(e) => setRunNote(e.target.value)}
+        onBlur={() => {
+          const next = runNote.trim() || null;
+          if (next !== (monster.run_note ?? null)) saveRunNote.mutate(next);
+        }}
+        placeholder="What it does first. When it runs."
+        style={{ display: "block", width: "100%", marginTop: 4, fontSize: "0.875rem", resize: "vertical" }}
+      />
     </label>
   );
 
@@ -281,6 +306,7 @@ export default function MonsterStatBlock({ monster, onClose, onCopy, onEdit, onD
 
         <Divider />
 
+        {canEdit && runNoteField}
         {!phone && canEdit && obsidianNote}
 
         {/* AC / HP / Speed */}

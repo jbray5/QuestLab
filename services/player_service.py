@@ -339,7 +339,7 @@ def combat_state(db: Session, pc_id: uuid.UUID) -> dict[str, Any]:
 
     If any session is currently in active combat and this PC has a
     ``SessionCombatant`` row in it, returns
-    ``{in_combat: True, conditions, defeated}``. Otherwise returns
+    ``{in_combat: True, conditions, defeated, calls}``. Otherwise returns
     ``{in_combat: False, conditions: <the PC's lasting conditions>, defeated:
     False}`` (UX-001: a poison that outlasts the fight still shows).
 
@@ -359,21 +359,33 @@ def combat_state(db: Session, pc_id: uuid.UUID) -> dict[str, Any]:
     found = SessionCombatantRepo.find_combatant_in_active_combat(db, pc_id)
     if found is None:
         return {"in_combat": False, "conditions": list(pc.conditions or []), "defeated": False}
-    _, combatant = found
+    game_session, combatant = found
     return {
         "in_combat": True,
         "conditions": list(combatant.conditions or []),
         "defeated": bool(combatant.defeated),
+        # Plan 162 — whether this session takes turn calls from the phone.
+        "calls": getattr(game_session, "player_calls", True) is not False,
     }
 
 
 def _initiative_order(db: Session, game_session: Any, pc_id: uuid.UUID) -> list[dict[str, Any]]:
-    """The running fight's order for a player's phone (Plan 122): names, rolls, sides."""
+    """The running fight's order for a player's phone (Plan 122): names, rolls, sides.
+
+    Plan 153 — a row whose token the players have not been shown is left out.
+    """
     from db.repos.session_repo import SessionCombatantRepo
+    from services import table_stage
 
     sides = {"pc": "party", "monster": "foe"}
+    unshown = table_stage.unshown_for_session(db, game_session.id)
     rows = sorted(
-        SessionCombatantRepo.list_for_session(db, game_session.id), key=lambda c: c.sort_index
+        (
+            c
+            for c in SessionCombatantRepo.list_for_session(db, game_session.id)
+            if str(c.id) not in unshown
+        ),
+        key=lambda c: c.sort_index,
     )
     return [
         {
@@ -425,11 +437,15 @@ def turn_state(db: Session, pc_id: uuid.UUID) -> dict[str, Any]:
                 None,
             )
             if active is not None:
+                from services import table_stage
+
+                # Plan 153 — whoever is up may be someone the players have not seen.
+                unseen = str(active.id) in table_stage.unshown_for_session(db, target.id)
                 return {
                     "active": False,
                     "session_id": str(target.id),
                     "round": target.combat_round,
-                    "active_combatant_name": active.name,
+                    "active_combatant_name": None if unseen else active.name,
                     "order": _initiative_order(db, target, pc_id),
                 }
         return {"active": False}
@@ -1474,6 +1490,102 @@ def turn_kit(db: Session, pc_id: uuid.UUID):
     return attack_service.add_to_turn_kit(db, pc, kit)
 
 
+def _castable(
+    db: Session,
+    pc: PlayerCharacter,
+    character_spell_id: uuid.UUID,
+    slot_level: Optional[int],
+    ritual: bool,
+):
+    """The spell and the slot level a cast would spend (None for a cantrip or a ritual).
+
+    Raises:
+        LookupError: A spell that isn't on this sheet.
+        ValueError: Not prepared, not a ritual, or a slot below the spell's level.
+    """
+    row, spell = _own_spell(db, pc, character_spell_id)
+    if spell.level > 0 and ritual:
+        if not spell.is_ritual:
+            raise ValueError(f"{spell.name} isn't a ritual.")
+        return spell, None
+    if spell.level == 0:
+        return spell, None
+    if not row.prepared:
+        raise ValueError(f"Prepare {spell.name} before you cast it.")
+    used = slot_level or spell.level
+    if used < spell.level:
+        raise ValueError(f"{spell.name} needs a slot of level {spell.level} or higher.")
+    return spell, used
+
+
+def check_cast(
+    db: Session,
+    pc_id: uuid.UUID,
+    character_spell_id: uuid.UUID,
+    slot_level: Optional[int] = None,
+    ritual: bool = False,
+) -> dict[str, Any]:
+    """What casting one of the PC's spells would spend, without spending it (Plan 161).
+
+    The same rules as ``cast_spell``, read-only: a turn call is checked with this when the
+    player sends it, and the slot is spent only when the DM allows it.
+
+    Args:
+        db: Active database session.
+        pc_id: UUID of the PC.
+        character_spell_id: The PC's spell-list row.
+        slot_level: Slot to spend; defaults to the spell's level.
+        ritual: Cast as a ritual (no slot; the spell must be a ritual).
+
+    Returns:
+        ``{"spell", "slot_level", "left", "concentration"}``: ``slot_level`` is None when no
+        slot is spent, and ``left`` is how many slots of that level remain now.
+
+    Raises:
+        LookupError: Unknown PC or a spell that isn't on this sheet.
+        ValueError: Not prepared, not a ritual, or a slot below the spell's level.
+        NoSpellSlotError: No slot of that level left.
+    """
+    from domain.character import NoSpellSlotError
+
+    pc = _pc_or_lookup(db, pc_id)
+    spell, used = _castable(db, pc, character_spell_id, slot_level, ritual)
+    left: Optional[int] = None
+    if used is not None:
+        state = spellcasting_service.slot_state(db, pc.id, _dm_email_for(db, pc_id))
+        level = state.levels.get(str(used))
+        left = level.remaining if level is not None else 0
+        if left <= 0:
+            raise NoSpellSlotError(f"{pc.character_name} has no level {used} slots remaining.")
+    return {
+        "spell": spell.name,
+        "slot_level": used,
+        "left": left,
+        "concentration": bool(spell.is_concentration),
+    }
+
+
+def own_feature(db: Session, pc_id: uuid.UUID, character_feature_id: uuid.UUID):
+    """One of the PC's own tracked features, with its name and uses (Plan 161).
+
+    Args:
+        db: Active database session.
+        pc_id: UUID of the PC.
+        character_feature_id: The PC-feature row.
+
+    Returns:
+        The hydrated ``CharacterFeatureRead``.
+
+    Raises:
+        ValueError: If the row is not this character's (SEC-006).
+    """
+    dm = _dm_email_for(db, pc_id)
+    for row in feature_service.list_for_character(db, pc_id, dm):
+        if row.id == character_feature_id:
+            return row
+    raise ValueError("That feature isn't on this character.")
+
+
 def cast_spell(
     db: Session,
     pc_id: uuid.UUID,
@@ -1503,18 +1615,9 @@ def cast_spell(
         NoSpellSlotError: No slot of that level left.
     """
     pc = _pc_or_lookup(db, pc_id)
-    row, spell = _own_spell(db, pc, character_spell_id)
+    spell, used = _castable(db, pc, character_spell_id, slot_level, ritual)
     dm = _dm_email_for(db, pc_id)
-    used: Optional[int] = None
-    if spell.level > 0 and ritual:
-        if not spell.is_ritual:
-            raise ValueError(f"{spell.name} isn't a ritual.")
-    elif spell.level > 0:
-        if not row.prepared:
-            raise ValueError(f"Prepare {spell.name} before you cast it.")
-        used = slot_level or spell.level
-        if used < spell.level:
-            raise ValueError(f"{spell.name} needs a slot of level {spell.level} or higher.")
+    if used is not None:
         spellcasting_service.expend_slot(db, pc.id, used, dm)
     if spell.is_concentration:
         from domain.character import PlayerCharacterUpdate

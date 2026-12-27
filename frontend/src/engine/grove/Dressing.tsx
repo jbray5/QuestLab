@@ -1,3 +1,4 @@
+import { useGLTF } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
@@ -6,6 +7,7 @@ import type { Deck, Dress, MapDef } from "../maps";
 import { toWorld } from "../maps";
 import { usePbr } from "../materials";
 import { mergeGeometries, outlineCentre, wallPlan, wallPoint } from "./geom";
+import { Kindling } from "./Kindling";
 import { grove, rnd } from "./shader";
 
 /**
@@ -13,19 +15,28 @@ import { grove, rnd } from "./shader";
  * kitchen, a hall, a common room, a garden, a great commons, somewhere quiet,
  * a ring kept for high days.
  *
- * Everything here is turned and joined from plain shapes in the browser and
- * merged into five meshes a floor, so a furnished room costs five draw calls
- * and no download. Pieces are written in metres and stood round the floor's
+ * Most of it is turned and joined from plain shapes in the browser and merged
+ * into five meshes a floor. The pieces a room is mostly made of (barrels,
+ * crates, chests, stools, tables, benches) are scanned from real ones (Plan
+ * 158): Poly Haven models, CC0, packed small by `tools/props/pack_props.py`
+ * and drawn as one instanced mesh a kind, so a room of barrels is one draw. Pieces are written in metres and stood round the floor's
  * edge, facing in, with the middle and every landing left clear to stand on.
  */
 const M = 1 / 1.524; // world units to a metre
 
 type Bin = "wood" | "plain" | "metal" | "glaze" | "glow";
-interface Part {
+interface Shape {
   bin: Bin;
   g: THREE.BufferGeometry;
   c: string;
 }
+/** A scanned piece: which model, and where it stands in the piece's own metres. */
+interface Scan {
+  scan: string;
+  at: THREE.Matrix4;
+}
+type Part = Shape | Scan;
+const scanned = (p: Part): p is Scan => "scan" in p;
 
 const PALE = "#e6d3b3";
 const OAK = "#b8946a";
@@ -50,21 +61,22 @@ const ball = (r: number, sx: number, sy: number, sz: number, x = 0, y = 0, z = 0
 const lathe = (pts: [number, number][], seg = 14) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg);
 const hoop = (r: number, y: number, tube = 0.013) => new THREE.TorusGeometry(r, tube, 5, 16).rotateX(Math.PI / 2).translate(0, y, 0);
 const move = (parts: Part[], m: THREE.Matrix4): Part[] => {
-  parts.forEach((p) => p.g.applyMatrix4(m));
+  parts.forEach((p) => (scanned(p) ? p.at.premultiply(m) : p.g.applyMatrix4(m)));
   return parts;
 };
 const shift = (parts: Part[], x: number, y: number, z: number, yaw = 0): Part[] => move(parts, new THREE.Matrix4().makeRotationY(yaw).setPosition(x, y, z));
 const P = (bin: Bin, g: THREE.BufferGeometry, c: string): Part => ({ bin, g, c });
+/** A scanned model stood at the origin, stretched to the size the piece is written in, turned to `yaw`. */
+const S = (scan: string, sx: number, sy: number, sz: number, yaw = 0): Part => ({
+  scan,
+  at: new THREE.Matrix4().makeRotationY(yaw).multiply(new THREE.Matrix4().makeScale(sx, sy, sz)),
+});
 
 // ── pieces ─────────────────────────────────────────────────────────────────
 
+/** Stands 0.94 high, as the things stood on one expect. */
 function barrel(): Part[] {
-  return [
-    P("wood", lathe([[0.0, 0], [0.26, 0], [0.315, 0.22], [0.335, 0.47], [0.315, 0.72], [0.26, 0.94], [0.24, 0.94], [0.24, 0.9], [0, 0.9]]), OAK),
-    P("metal", hoop(0.292, 0.14), IRON),
-    P("metal", hoop(0.337, 0.47), IRON),
-    P("metal", hoop(0.292, 0.8), IRON),
-  ];
+  return [S("wine_barrel_01", 1.078, 1.078, 1.078)];
 }
 
 /** A cask on its side in a cradle, tap to the front (+z). */
@@ -73,30 +85,32 @@ function keg(): Part[] {
   return [...cask, P("wood", box(0.5, 0.16, 0.1, 0, 0, -0.25), DARK), P("wood", box(0.5, 0.16, 0.1, 0, 0, 0.25), DARK), P("metal", cyl(0.014, 0.014, 0.1, 0.36).rotateX(Math.PI / 2).translate(0, 0.02, 0.5), BRASS)];
 }
 
+/** `s` wide and 0.8 `s` high; the scan is a long box, so it runs a little longer than it is deep. */
 function crate(s = 0.5): Part[] {
-  return [P("wood", box(s, s * 0.8, s), OAK), P("wood", box(s * 1.04, 0.05, s * 1.04, 0, s * 0.8 - 0.05), DARK), P("wood", box(s * 1.04, 0.05, s * 1.04), DARK)];
+  return [S("wooden_crate_01", (s * 1.3) / 0.825, (s * 0.8) / 0.342, (s * 0.8) / 0.409)];
 }
 
 function sack(): Part[] {
   return [P("plain", ball(0.3, 1, 1.15, 0.85, 0, 0.3, 0), SACK), P("plain", cyl(0.05, 0.09, 0.1, 0.6, 7), SACK)];
 }
 
+/** Its top at 0.75. */
 function roundTable(r = 0.5): Part[] {
-  return [P("wood", cyl(r, r, 0.05, 0.7, 18), PALE), P("wood", cyl(0.07, 0.06, 0.7, 0, 8), DARK), P("wood", cyl(r * 0.6, r * 0.5, 0.05, 0, 10), DARK)];
+  return [S("round_wooden_table_01", r / 0.7, 0.75 / 1.004, r / 0.7)];
 }
 
+/** Along z, its top at 0.76. */
 function longTable(l = 2.2, w = 0.8): Part[] {
-  const leg = (z: number) => [P("wood", box(w * 0.8, 0.68, 0.07, 0, 0, z), DARK)];
-  return [P("wood", box(w, 0.06, l, 0, 0.7), PALE), ...leg(-l * 0.36), ...leg(l * 0.36), P("wood", box(0.07, 0.07, l * 0.72, 0, 0.3), DARK)];
+  return [S("WoodenTable_01", l / 1.8, 0.76 / 0.549, w / 0.657, Math.PI / 2)];
 }
 
 function stool(): Part[] {
-  const legs = [0, 1, 2].map((i) => P("wood", cyl(0.02, 0.02, 0.43).translate(Math.cos(i * 2.094) * 0.11, 0, Math.sin(i * 2.094) * 0.11), DARK));
-  return [P("wood", cyl(0.17, 0.17, 0.04, 0.43, 10), OAK), ...legs];
+  return [S("wooden_stool_02", 1.7, 0.47 / 0.182, 1.9)];
 }
 
+/** Along z, its seat at 0.47. */
 function bench(l = 1.6): Part[] {
-  return [P("wood", box(0.3, 0.05, l, 0, 0.42), OAK), P("wood", box(0.26, 0.42, 0.06, 0, 0, -l * 0.38), DARK), P("wood", box(0.26, 0.42, 0.06, 0, 0, l * 0.38), DARK)];
+  return [S("WoodenTable_01", l / 1.8, 0.47 / 0.549, 0.34 / 0.657, Math.PI / 2)];
 }
 
 const mug = (c = DARK): Part[] => [P(c === DARK ? "wood" : "metal", cyl(0.045, 0.05, 0.12, 0, 8), c), P("metal", hoop(0.05, 0.1, 0.006), IRON)];
@@ -248,13 +262,7 @@ function firewood(): Part[] {
 }
 
 function chest(): Part[] {
-  return [
-    P("wood", box(0.85, 0.42, 0.5), OAK),
-    P("wood", cyl(0.25, 0.25, 0.85, 0, 12).rotateZ(Math.PI / 2).scale(1, 0.62, 1).translate(0.425, 0.42, 0), DARK),
-    P("metal", box(0.06, 0.45, 0.52, -0.28), IRON),
-    P("metal", box(0.06, 0.45, 0.52, 0.28), IRON),
-    P("metal", box(0.09, 0.11, 0.03, 0, 0.36, 0.26), BRASS),
-  ];
+  return [S("treasure_chest", 0.885, 0.885, 0.885)];
 }
 
 /** A trough of earth with things growing in it, along x. */
@@ -360,6 +368,27 @@ function standingStone(seed: number): Part[] {
   return [P("plain", g, seed % 2 ? "#3a3d38" : "#454942")];
 }
 
+/** A small standing stone that was cut, not found: slim, four-sided, shouldered and brought to a point, a band cut round it. */
+const stoneHeight = (seed: number) => 1.05 + rnd(seed, 71) * 0.3;
+
+function workedStone(seed: number): Part[] {
+  const h = stoneHeight(seed);
+  const w = 0.13 + rnd(seed, 72) * 0.02;
+  const shaft = new THREE.CylinderGeometry(w * 0.74, w, h, 4, 1).translate(0, h / 2, 0);
+  const tip = new THREE.CylinderGeometry(0.012, w * 0.74, h * 0.2, 4, 1).translate(0, h * 1.1, 0);
+  const foot = new THREE.CylinderGeometry(w * 1.25, w * 1.4, 0.07, 4, 1).translate(0, 0.035, 0);
+  const band = new THREE.CylinderGeometry(w * 0.86, w * 0.88, 0.035, 4, 1).translate(0, h * 0.82, 0);
+  // Old: each a little out of true.
+  const lean = new THREE.Matrix4().makeRotationZ((rnd(seed, 73) - 0.5) * 0.09).multiply(new THREE.Matrix4().makeRotationY(Math.PI / 4));
+  const pale = seed % 2 ? "#878d84" : "#7b827b";
+  return [P("plain", shaft.applyMatrix4(lean), pale), P("plain", tip.applyMatrix4(lean), pale), P("plain", foot.applyMatrix4(lean), "#6c726b"), P("plain", band.applyMatrix4(lean), "#646a64")];
+}
+
+/** A thick candle standing on the floor, of its own height. */
+function pillarCandle(h: number): Part[] {
+  return [P("plain", cyl(0.04, 0.036, h, 0, 8), WAX), P("plain", cyl(0.055, 0.045, 0.012, 0, 8), "#d9ceb2"), P("glow", ball(0.02, 1, 2.2, 1, 0, h + 0.05, 0), FLAME)];
+}
+
 /** A low round plinth of fitted stone, stepped once. */
 function plinth(): Part[] {
   return [P("plain", cyl(1.0, 0.95, 0.22, 0, 16), "#3a3d38"), P("plain", cyl(0.62, 0.58, 0.24, 0.22, 14), "#454942")];
@@ -374,8 +403,12 @@ interface Room {
   reach: (a: number) => number;
   free: (x: number, z: number, clear: number) => boolean;
   out: Record<Bin, THREE.BufferGeometry[]>;
+  /** Where each scanned model stands, by its name. */
+  scans: Record<string, THREE.Matrix4[]>;
   h: number;
   lit: [number, number, number][];
+  /** A ring of stones, if the room has one: the top of each, in order round it, and its middle. */
+  ring?: { tips: [number, number, number][]; at: [number, number] };
 }
 
 function paint(g: THREE.BufferGeometry, colour: string, vary: number): THREE.BufferGeometry {
@@ -394,7 +427,10 @@ let stamp = 0;
 function stand(room: Room, parts: Part[], x: number, z: number, yaw: number, s = 1): void {
   const m = new THREE.Matrix4().compose(new THREE.Vector3(x, room.h, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), new THREE.Vector3(M * s, M * s, M * s));
   const vary = rnd(stamp++, 97);
-  for (const p of parts) room.out[p.bin].push(paint(p.g, p.c, vary).applyMatrix4(m));
+  for (const p of parts) {
+    if (scanned(p)) (room.scans[p.scan] ??= []).push(m.clone().multiply(p.at));
+    else room.out[p.bin].push(paint(p.g, p.c, vary).applyMatrix4(m));
+  }
 }
 
 /**
@@ -544,6 +580,23 @@ const LAYOUT: Record<Dress, (room: Room) => void> = {
     against(room, 0.3, 0.5, () => [...barrel(), ...shift(crate(0.45), 0.7, 0, 0.05), ...shift(jar("#3a3a44"), 0.5, 0.45, 0.05)], 0.5);
     against(room, -0.28, 0.5, () => [...sack(), ...shift(sack(), 0.5, 0, 0.1, 0.6), ...shift(barrel(), -0.7, 0, 0)], 0.5);
   },
+  // A ring of small worked stones in the middle of the floor, and inside it a ring of candles round a plinth. Nothing else.
+  ring(room) {
+    const c = inside(room, 0, 0, plinth());
+    const far = Math.min(room.reach(room.back), room.reach(room.back + Math.PI / 2), 3.6) * 0.72;
+    const tips: [number, number, number][] = [];
+    for (let i = 0; i < 9; i++) {
+      const a = room.back + ((i + 0.5) / 9) * Math.PI * 2;
+      stand(room, workedStone(i + 5), c[0] + Math.sin(a) * far, c[1] + Math.cos(a) * far, a);
+      tips.push([c[0] + Math.sin(a) * far, room.h + stoneHeight(i + 5) * 1.2 * M, c[1] + Math.cos(a) * far]);
+    }
+    room.ring = { tips, at: c };
+    for (let i = 0; i < 14; i++) {
+      const a = room.back + (i / 14) * Math.PI * 2;
+      const d = 1.34 * M + (rnd(i, 74) - 0.5) * 0.08;
+      stand(room, pillarCandle(0.16 + rnd(i, 75) * 0.2), c[0] + Math.sin(a) * d, c[1] + Math.cos(a) * d, a);
+    }
+  },
   garden(room) {
     against(room, 0.1, 0.34, () => planter(1), 0.5);
     against(room, -0.1, 0.34, () => planter(2), 0.5);
@@ -581,11 +634,11 @@ function build(map: MapDef, deck: Deck, dress: Dress, index: number, entry?: [nu
     return Number.isFinite(best) ? best : 0;
   };
   const free = (x: number, z: number, clear: number) => !landings.some(([lx, lz]) => Math.hypot(lx - x, lz - z) < 0.75 + clear * M) && !lamps.some(([lx, lz]) => Math.hypot(lx - x, lz - z) < 0.25 + clear * M);
-  const room: Room = { cx, cz, back, reach, free, out: { wood: [], plain: [], metal: [], glaze: [], glow: [] }, h: deck.h, lit: [] };
+  const room: Room = { cx, cz, back, reach, free, out: { wood: [], plain: [], metal: [], glaze: [], glow: [] }, scans: {}, h: deck.h, lit: [] };
   stamp = index * 1000;
   LAYOUT[dress](room);
   const merged = (bin: Bin) => (room.out[bin].length ? mergeGeometries(room.out[bin]) : null);
-  return { wood: merged("wood"), plain: merged("plain"), metal: merged("metal"), glaze: merged("glaze"), glow: merged("glow"), lit: room.lit };
+  return { wood: merged("wood"), plain: merged("plain"), metal: merged("metal"), glaze: merged("glaze"), glow: merged("glow"), scans: room.scans, lit: room.lit, ring: room.ring };
 }
 
 /** A fire's or a candle's light: small by day, the room's light by night. Never a shadow. */
@@ -597,6 +650,59 @@ function Glow({ at }: { at: [number, number, number] }) {
     light.current.intensity = (0.5 + 7 * night) * (0.92 + 0.08 * Math.sin(clock.elapsedTime * 9 + at[0] * 7) * Math.sin(clock.elapsedTime * 5.3 + at[2]));
   });
   return <pointLight ref={light} position={at} color="#ffb36a" distance={5} decay={1.6} intensity={0.5} />;
+}
+
+const scanUrl = (name: string) => `/engine/models/${name}.glb`;
+/** New pine is too bright for an old tree: these are taken down toward the floor they stand on. */
+const SCAN_TINT: Record<string, string> = { WoodenTable_01: "#b3a08a", wooden_stool_02: "#c2ad98" };
+
+/** The scanned pieces of one floor: each model once, drawn wherever it stands. */
+function Scans({ scans }: { scans: Record<string, THREE.Matrix4[]> }) {
+  const names = useMemo(() => Object.keys(scans).sort(), [scans]);
+  const files = useGLTF(names.map(scanUrl)) as unknown as { scene: THREE.Object3D }[];
+  const meshes = useMemo(() => {
+    const out: THREE.InstancedMesh[] = [];
+    const tinted: THREE.Material[] = [];
+    names.forEach((name, i) => {
+      const stood = scans[name];
+      const scene = files[i].scene;
+      scene.updateMatrixWorld(true);
+      scene.traverse((o) => {
+        const from = o as THREE.Mesh;
+        if (!from.isMesh) return;
+        // The file's own placing of the mesh (which also undoes its packing) goes under each standing place.
+        let mat = from.material as THREE.MeshStandardMaterial;
+        if (SCAN_TINT[name]) {
+          mat = mat.clone();
+          mat.color.set(SCAN_TINT[name]);
+          tinted.push(mat);
+        }
+        const mesh = new THREE.InstancedMesh(from.geometry, mat, stood.length);
+        stood.forEach((at, k) => mesh.setMatrixAt(k, at.clone().multiply(from.matrixWorld)));
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.computeBoundingSphere();
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        out.push(mesh);
+      });
+    });
+    return { meshes: out, tinted };
+  }, [names, files, scans]);
+  // The geometry and materials are the loader's, shared by every floor: only the instances and the tinted copies are this floor's.
+  useEffect(
+    () => () => {
+      meshes.meshes.forEach((m) => m.dispose());
+      meshes.tinted.forEach((m) => m.dispose());
+    },
+    [meshes],
+  );
+  return (
+    <>
+      {meshes.meshes.map((m, i) => (
+        <primitive key={i} object={m} dispose={null} />
+      ))}
+    </>
+  );
 }
 
 function Dressed({ map, deck, dress, index, entry }: { map: MapDef; deck: Deck; dress: Dress; index: number; entry?: [number, number] }) {
@@ -630,6 +736,7 @@ function Dressed({ map, deck, dress, index, entry }: { map: MapDef; deck: Deck; 
           <meshStandardMaterial roughness={0.2} metalness={0.05} vertexColors />
         </mesh>
       )}
+      {Object.keys(made.scans).length > 0 && <Scans scans={made.scans} />}
       {made.glow && (
         <mesh geometry={made.glow}>
           <meshBasicMaterial vertexColors toneMapped={false} />
@@ -639,6 +746,7 @@ function Dressed({ map, deck, dress, index, entry }: { map: MapDef; deck: Deck; 
       {made.lit.slice(0, 1).map((at, i) => (
         <Glow key={i} at={at} />
       ))}
+      {made.ring && <Kindling mapId={map.id} tips={made.ring.tips} at={made.ring.at} />}
     </group>
   );
 }
