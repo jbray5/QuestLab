@@ -243,6 +243,13 @@ export interface CombatState {
   in_combat: boolean;
   conditions: string[];
   defeated: boolean;
+  /** Plan 162 — false when the DM has switched turn calls off for this session. */
+  calls?: boolean;
+}
+
+/** Plan 162 — in a fight, and the session takes turn calls from the phone. */
+export function callsOn(combat: CombatState | null | undefined): boolean {
+  return !!combat?.in_combat && combat.calls !== false;
 }
 
 export interface VisibleNpc {

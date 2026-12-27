@@ -85,7 +85,22 @@ def _fight_of(db: Session, pc: Any):
     found = SessionCombatantRepo.find_combatant_in_active_combat(db, pc.id)
     if found is None:
         raise PermissionError("There's no fight running for your character right now.")
+    # Plan 162 — the DM can switch calls off for a session: the table rolls in the room.
+    if not calls_on(found[0]):
+        raise PermissionError("Your DM is taking actions at the table for this session.")
     return found
+
+
+def calls_on(game_session: Any) -> bool:
+    """Whether players may send calls in this session's fights (Plan 162).
+
+    Args:
+        game_session: The game session row.
+
+    Returns:
+        True unless the DM has switched calls off for the session.
+    """
+    return getattr(game_session, "player_calls", True) is not False
 
 
 def _view(call: TurnCall) -> TurnCallView:
@@ -134,6 +149,8 @@ def targets_for(db: Session, pc_id: uuid.UUID) -> list[TurnTarget]:
     if found is None:
         return []
     game_session, _mine = found
+    if not calls_on(game_session):
+        return []
     unshown = table_stage.unshown_for_session(db, game_session.id)
     return [
         TurnTarget(
@@ -539,12 +556,13 @@ def rule(
     return _read(db, call, after)
 
 
-def close_for_session(db: Session, session_id: uuid.UUID) -> int:
-    """Refuse whatever is still waiting when a fight ends.
+def close_for_session(db: Session, session_id: uuid.UUID, note: str = "The fight ended.") -> int:
+    """Refuse whatever is still waiting when a fight ends, or calls are switched off.
 
     Args:
         db: Active database session.
         session_id: UUID of the game session.
+        note: The word each waiting player gets back.
 
     Returns:
         How many calls were closed.
@@ -556,7 +574,7 @@ def close_for_session(db: Session, session_id: uuid.UUID) -> int:
     campaign_id = _campaign_of(db, game_session) if game_session is not None else None
     for call in waiting:
         call.status = "refused"
-        call.dm_note = "The fight ended."
+        call.dm_note = note
         call.resolved_at = datetime.now(UTC)
         TurnCallRepo.save(db, call)
         publish_turn_call(call.character_id, campaign_id, session_id)

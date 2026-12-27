@@ -12,7 +12,7 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, Dices, Sparkles } from "lucide-react";
 
-import { playApi, type PlaySpell, type TurnOption } from "../../api/play";
+import { callsOn, playApi, type PlaySpell, type TurnOption } from "../../api/play";
 import { friendlyApiError } from "../../api/errors";
 import { useAct } from "./actContext";
 import { spellAct } from "./acts";
@@ -175,7 +175,8 @@ function SpellRow({ spell, last, preparing }: { spell: PlaySpell; last: boolean;
 
   function onCast() {
     // In a fight the spell is a call: the DM allows it before anything is spent.
-    if (combat?.in_combat) {
+    // Plan 162 — unless the DM has switched calls off: then it is cast here, as between fights.
+    if (callsOn(combat)) {
       act(spellAct(pc, spell, kitOpt, stats, slots));
       return;
     }

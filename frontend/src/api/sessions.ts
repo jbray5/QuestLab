@@ -17,7 +17,7 @@ export const sessionsApi = {
   create: (adventureId: string, data: SessionCreate) =>
     api.post<GameSession>(`/adventures/${adventureId}/sessions`, data),
   get: (id: string) => api.get<GameSession>(`/sessions/${id}`),
-  update: (id: string, data: Partial<SessionCreate>) =>
+  update: (id: string, data: Partial<SessionCreate> & { player_calls?: boolean }) =>
     api.patch<GameSession>(`/sessions/${id}`, data),
   delete: (id: string) => api.delete(`/sessions/${id}`),
   advance: (id: string) => api.post<GameSession>(`/sessions/${id}/advance`),

@@ -367,6 +367,25 @@ function standingStone(seed: number): Part[] {
   return [P("plain", g, seed % 2 ? "#3a3d38" : "#454942")];
 }
 
+/** A small standing stone that was cut, not found: slim, four-sided, shouldered and brought to a point, a band cut round it. */
+function workedStone(seed: number): Part[] {
+  const h = 1.05 + rnd(seed, 71) * 0.3;
+  const w = 0.13 + rnd(seed, 72) * 0.02;
+  const shaft = new THREE.CylinderGeometry(w * 0.74, w, h, 4, 1).translate(0, h / 2, 0);
+  const tip = new THREE.CylinderGeometry(0.012, w * 0.74, h * 0.2, 4, 1).translate(0, h * 1.1, 0);
+  const foot = new THREE.CylinderGeometry(w * 1.25, w * 1.4, 0.07, 4, 1).translate(0, 0.035, 0);
+  const band = new THREE.CylinderGeometry(w * 0.86, w * 0.88, 0.035, 4, 1).translate(0, h * 0.82, 0);
+  // Old: each a little out of true.
+  const lean = new THREE.Matrix4().makeRotationZ((rnd(seed, 73) - 0.5) * 0.09).multiply(new THREE.Matrix4().makeRotationY(Math.PI / 4));
+  const pale = seed % 2 ? "#878d84" : "#7b827b";
+  return [P("plain", shaft.applyMatrix4(lean), pale), P("plain", tip.applyMatrix4(lean), pale), P("plain", foot.applyMatrix4(lean), "#6c726b"), P("plain", band.applyMatrix4(lean), "#646a64")];
+}
+
+/** A thick candle standing on the floor, of its own height. */
+function pillarCandle(h: number): Part[] {
+  return [P("plain", cyl(0.04, 0.036, h, 0, 8), WAX), P("plain", cyl(0.055, 0.045, 0.012, 0, 8), "#d9ceb2"), P("glow", ball(0.02, 1, 2.2, 1, 0, h + 0.05, 0), FLAME)];
+}
+
 /** A low round plinth of fitted stone, stepped once. */
 function plinth(): Part[] {
   return [P("plain", cyl(1.0, 0.95, 0.22, 0, 16), "#3a3d38"), P("plain", cyl(0.62, 0.58, 0.24, 0.22, 14), "#454942")];
@@ -555,6 +574,20 @@ const LAYOUT: Record<Dress, (room: Room) => void> = {
     for (const turn of [0.42, 0.5, 0.58]) inside(room, turn, Math.min(0.5, (far * 1.3) / Math.max(0.1, room.reach(room.back + turn * Math.PI * 2))), mat(turn === 0.5 ? "#5a4a6a" : "#6a6a5a"));
     against(room, 0.3, 0.5, () => [...barrel(), ...shift(crate(0.45), 0.7, 0, 0.05), ...shift(jar("#3a3a44"), 0.5, 0.45, 0.05)], 0.5);
     against(room, -0.28, 0.5, () => [...sack(), ...shift(sack(), 0.5, 0, 0.1, 0.6), ...shift(barrel(), -0.7, 0, 0)], 0.5);
+  },
+  // A ring of small worked stones in the middle of the floor, and inside it a ring of candles round a plinth. Nothing else.
+  ring(room) {
+    const c = inside(room, 0, 0, plinth());
+    const far = Math.min(room.reach(room.back), room.reach(room.back + Math.PI / 2), 3.6) * 0.72;
+    for (let i = 0; i < 9; i++) {
+      const a = room.back + ((i + 0.5) / 9) * Math.PI * 2;
+      stand(room, workedStone(i + 5), c[0] + Math.sin(a) * far, c[1] + Math.cos(a) * far, a);
+    }
+    for (let i = 0; i < 14; i++) {
+      const a = room.back + (i / 14) * Math.PI * 2;
+      const d = 1.34 * M + (rnd(i, 74) - 0.5) * 0.08;
+      stand(room, pillarCandle(0.16 + rnd(i, 75) * 0.2), c[0] + Math.sin(a) * d, c[1] + Math.cos(a) * d, a);
+    }
   },
   garden(room) {
     against(room, 0.1, 0.34, () => planter(1), 0.5);

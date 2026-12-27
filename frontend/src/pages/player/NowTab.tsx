@@ -9,13 +9,17 @@
  * Plan 161 — in a fight, what you do is a call: the buttons open the "send it to the DM"
  * sheet, and nothing changes on any sheet until the DM allows it. What you sent and how the
  * DM answered sits at the top.
+ *
+ * Plan 162 — a DM can switch calls off for a session (the table rolls in the room). Then
+ * nothing here offers to send anything: the buttons roll on this phone and spend a feature's
+ * use directly, as they did before calls.
  */
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, Dices, Sparkles, Star } from "lucide-react";
 
-import { playApi, type TurnOption } from "../../api/play";
+import { callsOn, playApi, type TurnOption } from "../../api/play";
 import { addToDamage, powerAttackHint, powerAttackLabel } from "../../lib/powerAttack";
 import { useAct, type ActCost } from "./actContext";
 import { basicAct, featureAct, featureSpend, optionAct, spellAct } from "./acts";
@@ -24,7 +28,7 @@ import { rulesetOf } from "../../lib/ruleset";
 import { speedList } from "../../lib/speeds";
 import { usePlayer } from "./playerContext";
 import { useRoll } from "./rollContext";
-import { initiativeSpec, skillSpec } from "./rolls";
+import { damageSpec, initiativeSpec, skillSpec, weaponAttackSpec } from "./rolls";
 import { Label, Panel, Tip } from "./ui";
 import { fmt } from "./rules";
 import Conditions from "./Conditions";
@@ -111,11 +115,37 @@ export default function NowTab() {
   );
 }
 
+/** Use a feature from the phone with nobody to ask: spend its use and say so (calls switched off). */
+function useFeatureNow() {
+  const { pc, features, pcId, refresh, notify, go } = usePlayer();
+  const old = rulesetOf(pc.ruleset) === "2014";
+  const spend = useMutation({
+    mutationFn: ({ id, amount = 1 }: { id: string; amount?: number }) => playApi.spendFeature(pcId, id, amount),
+    onSuccess: () => refresh(),
+  });
+  return (o: TurnOption) => {
+    const use = featureSpend(o, features, old);
+    if (use === "pool") {
+      go("character");
+      notify(`${o.name}: choose how many points under "Features with uses".`);
+    } else if (use && typeof use === "object") {
+      const row = features.find((x) => x.id === use.id);
+      if (row && row.max_uses - row.uses_spent < use.amount) notify(`${o.name}: not enough ${row.feature_name} left.`);
+      else {
+        spend.mutate({ id: use.id, amount: use.amount });
+        notify(`${o.name} used.`);
+      }
+    } else notify(`${o.name}: tell the DM you're using it.`);
+  };
+}
+
 function YourTurn() {
-  const { pc, kit, turn, help, skills } = usePlayer();
+  const { pc, kit, turn, help, skills, combat, go } = usePlayer();
   const roll = useRoll();
   const act = useAct();
   const send = useOptionAct();
+  const spendNow = useFeatureNow();
+  const sending = callsOn(combat);
   const [more, setMore] = useState(false);
   const [tipsOpen, setTipsOpen] = useState(help === "teach");
   // Plan 135 — attacks with their feat's −5/+10 trade switched on (key → on). Off by
@@ -128,10 +158,20 @@ function YourTurn() {
     const pa = o.to_hit != null && !leveled ? o.power_attack ?? null : null;
     const on = !!pa && !!powered[o.key];
     const rolls = !leveled && o.kind !== "feature" && (o.to_hit != null || !!o.damage);
+    // With calls switched off the button rolls here, opens the spell list, or spends the use.
+    const here = () => {
+      if (leveled) go("spells");
+      else if (o.kind === "feature") spendNow(o);
+      else if (o.to_hit != null) roll(weaponAttackSpec(pc, o, on));
+      else {
+        const spec = damageSpec(o);
+        if (spec) roll(spec);
+      }
+    };
     const button = (
-      <button type="button" className="btn btn-secondary" onClick={() => send(o, cost, on)} disabled={o.kind === "feature" && o.uses_left === 0} style={{ minHeight: 42 }}>
+      <button type="button" className="btn btn-secondary" onClick={() => (sending ? send(o, cost, on) : here())} disabled={o.kind === "feature" && o.uses_left === 0} style={{ minHeight: 42 }}>
         {rolls ? <Dices size={16} /> : leveled ? <Sparkles size={16} /> : null}
-        {rolls ? "Roll" : leveled ? "Cast" : "Use"}
+        {rolls ? (sending || o.to_hit != null ? "Roll" : "Damage") : leveled ? "Cast" : "Use"}
       </button>
     );
     // A healing spell heals: "heals 2d8+3", never "2d8+3 force" (Nina, run 3).
@@ -230,14 +270,18 @@ function YourTurn() {
                 <div key={b} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14 }}>
                   <span style={{ fontWeight: 600, width: 84, flexShrink: 0 }}>{b}</span>
                   <span style={{ flex: 1, color: "var(--text2)" }}>{help !== "numbers" ? BASIC_TEXT[b] : ""}</span>
-                  <button type="button" className="btn btn-ghost" onClick={() => act(basicAct(b))} style={{ minHeight: 40, flexShrink: 0 }} aria-label={`${b}: send to the DM`}>
-                    Do it
-                  </button>
+                  {sending && (
+                    <button type="button" className="btn btn-ghost" onClick={() => act(basicAct(b))} style={{ minHeight: 40, flexShrink: 0 }} aria-label={`${b}: send to the DM`}>
+                      Do it
+                    </button>
+                  )}
                 </div>
               ))}
-              <button type="button" className="btn btn-ghost" onClick={() => act({ ...basicAct("Something else"), needsNote: true })} style={{ minHeight: 44, alignSelf: "flex-start" }}>
-                Something that isn't on this list
-              </button>
+              {sending && (
+                <button type="button" className="btn btn-ghost" onClick={() => act({ ...basicAct("Something else"), needsNote: true })} style={{ minHeight: 44, alignSelf: "flex-start" }}>
+                  Something that isn't on this list
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -246,8 +290,17 @@ function YourTurn() {
       <Step n={3} title="Bonus action" right={cunning ? <Label>Cunning Action</Label> : undefined}>
         {cunning && (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}>
-            <button type="button" className="btn btn-secondary" onClick={() => act(basicAct("Dash (Cunning Action)", "bonus"))} style={{ minHeight: 42 }}>Dash</button>
-            <button type="button" className="btn btn-secondary" onClick={() => act(basicAct("Disengage (Cunning Action)", "bonus"))} style={{ minHeight: 42, padding: "0 6px" }}>Disengage</button>
+            {sending ? (
+              <>
+                <button type="button" className="btn btn-secondary" onClick={() => act(basicAct("Dash (Cunning Action)", "bonus"))} style={{ minHeight: 42 }}>Dash</button>
+                <button type="button" className="btn btn-secondary" onClick={() => act(basicAct("Disengage (Cunning Action)", "bonus"))} style={{ minHeight: 42, padding: "0 6px" }}>Disengage</button>
+              </>
+            ) : (
+              <>
+                <span className="btn btn-ghost" style={{ minHeight: 42, cursor: "default" }}>Dash</span>
+                <span className="btn btn-ghost" style={{ minHeight: 42, cursor: "default", padding: "0 6px" }}>Disengage</span>
+              </>
+            )}
             <button type="button" className="btn btn-secondary" onClick={() => roll({ ...skillSpec(pc, "Stealth", skills["Stealth"] ?? 0), title: "Hide (Stealth check)" })} style={{ minHeight: 42 }}>
               Hide
             </button>
@@ -285,8 +338,9 @@ function YourTurn() {
 }
 
 function Waiting() {
-  const { pc, turn, kit, help } = usePlayer();
+  const { pc, turn, kit, help, combat } = usePlayer();
   const send = useOptionAct();
+  const sending = callsOn(combat);
   const order = turn?.order ?? [];
   const cur = order.findIndex((r) => r.current);
   const me = order.findIndex((r) => r.you);
@@ -327,9 +381,11 @@ function Waiting() {
                 <b style={{ color: "var(--text)", fontWeight: 600 }}>{r.name}</b>
                 {help !== "numbers" && r.note ? `: ${r.note}` : ""}
               </span>
-              <button type="button" className="btn btn-ghost" onClick={() => send(r, "reaction")} style={{ minHeight: 40, flexShrink: 0 }} aria-label={`${r.name}: send to the DM`}>
-                Use
-              </button>
+              {sending && (
+                <button type="button" className="btn btn-ghost" onClick={() => send(r, "reaction")} style={{ minHeight: 40, flexShrink: 0 }} aria-label={`${r.name}: send to the DM`}>
+                  Use
+                </button>
+              )}
             </div>
           ))}
         </Panel>
