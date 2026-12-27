@@ -7,6 +7,7 @@ import type { Deck, Dress, MapDef } from "../maps";
 import { toWorld } from "../maps";
 import { usePbr } from "../materials";
 import { mergeGeometries, outlineCentre, wallPlan, wallPoint } from "./geom";
+import { Kindling } from "./Kindling";
 import { grove, rnd } from "./shader";
 
 /**
@@ -368,8 +369,10 @@ function standingStone(seed: number): Part[] {
 }
 
 /** A small standing stone that was cut, not found: slim, four-sided, shouldered and brought to a point, a band cut round it. */
+const stoneHeight = (seed: number) => 1.05 + rnd(seed, 71) * 0.3;
+
 function workedStone(seed: number): Part[] {
-  const h = 1.05 + rnd(seed, 71) * 0.3;
+  const h = stoneHeight(seed);
   const w = 0.13 + rnd(seed, 72) * 0.02;
   const shaft = new THREE.CylinderGeometry(w * 0.74, w, h, 4, 1).translate(0, h / 2, 0);
   const tip = new THREE.CylinderGeometry(0.012, w * 0.74, h * 0.2, 4, 1).translate(0, h * 1.1, 0);
@@ -404,6 +407,8 @@ interface Room {
   scans: Record<string, THREE.Matrix4[]>;
   h: number;
   lit: [number, number, number][];
+  /** A ring of stones, if the room has one: the top of each, in order round it, and its middle. */
+  ring?: { tips: [number, number, number][]; at: [number, number] };
 }
 
 function paint(g: THREE.BufferGeometry, colour: string, vary: number): THREE.BufferGeometry {
@@ -579,10 +584,13 @@ const LAYOUT: Record<Dress, (room: Room) => void> = {
   ring(room) {
     const c = inside(room, 0, 0, plinth());
     const far = Math.min(room.reach(room.back), room.reach(room.back + Math.PI / 2), 3.6) * 0.72;
+    const tips: [number, number, number][] = [];
     for (let i = 0; i < 9; i++) {
       const a = room.back + ((i + 0.5) / 9) * Math.PI * 2;
       stand(room, workedStone(i + 5), c[0] + Math.sin(a) * far, c[1] + Math.cos(a) * far, a);
+      tips.push([c[0] + Math.sin(a) * far, room.h + stoneHeight(i + 5) * 1.2 * M, c[1] + Math.cos(a) * far]);
     }
+    room.ring = { tips, at: c };
     for (let i = 0; i < 14; i++) {
       const a = room.back + (i / 14) * Math.PI * 2;
       const d = 1.34 * M + (rnd(i, 74) - 0.5) * 0.08;
@@ -630,7 +638,7 @@ function build(map: MapDef, deck: Deck, dress: Dress, index: number, entry?: [nu
   stamp = index * 1000;
   LAYOUT[dress](room);
   const merged = (bin: Bin) => (room.out[bin].length ? mergeGeometries(room.out[bin]) : null);
-  return { wood: merged("wood"), plain: merged("plain"), metal: merged("metal"), glaze: merged("glaze"), glow: merged("glow"), scans: room.scans, lit: room.lit };
+  return { wood: merged("wood"), plain: merged("plain"), metal: merged("metal"), glaze: merged("glaze"), glow: merged("glow"), scans: room.scans, lit: room.lit, ring: room.ring };
 }
 
 /** A fire's or a candle's light: small by day, the room's light by night. Never a shadow. */
@@ -738,6 +746,7 @@ function Dressed({ map, deck, dress, index, entry }: { map: MapDef; deck: Deck; 
       {made.lit.slice(0, 1).map((at, i) => (
         <Glow key={i} at={at} />
       ))}
+      {made.ring && <Kindling mapId={map.id} tips={made.ring.tips} at={made.ring.at} />}
     </group>
   );
 }
