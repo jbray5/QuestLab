@@ -387,3 +387,99 @@ class TestSetUpOnOneMap:
         # The cart came along by fraction; the wolf is where it was set up.
         assert spots == {"free": (2000, 1400), "set": (1000, 700)}
         assert {t["id"]: t.get("floor") for t in raw.tokens}["set"] == str(big.id)
+
+
+class TestMonstersStayOnTheirMap:
+    """Changing maps takes the party along and leaves a shown monster where it stood."""
+
+    def _two_maps(self, db):
+        dm, campaign, gs, first, pc = _table(db)
+        second = _make_map(db, campaign.id, dm)
+        _set_tokens(
+            db,
+            gs,
+            dm,
+            first,
+            [
+                Token(id="pc1", kind="pc", ref_id=str(pc.id), label="Rook", x=5, y=5),
+                Token(id="friend", kind="custom", label="Guide", x=9, y=9),
+                _wolf(1, stage=None),
+                _wolf(2),
+                _wolf(3, stage="tray"),
+            ],
+        )
+        return dm, gs, first, second
+
+    def test_a_shown_monster_does_not_follow_the_table(self, duckdb_session: Session):
+        dm, gs, first, second = self._two_maps(duckdb_session)
+        table_svc.update_table_state(
+            duckdb_session, gs.id, dm, TableStateUpdate(active_map_id=second.id)
+        )
+        proj = table_svc.get_projection(duckdb_session, gs.id)
+        assert sorted(t.id for t in proj.tokens) == ["friend", "pc1"]
+        assert "Wolf" not in proj.model_dump_json()
+        raw = {t["id"]: t for t in table_svc.get_table_state(duckdb_session, gs.id, dm).tokens}
+        assert (raw["t1"]["stage"], raw["t1"]["floor"]) == ("held", str(first.id))
+        assert (raw["t1"]["x"], raw["t1"]["y"]) == (100, 50)
+        assert raw["t2"]["stage"] == "held" and raw["t3"]["stage"] == "tray"
+        assert raw["pc1"].get("stage") is None and raw["friend"].get("stage") is None
+
+    def test_back_on_its_map_it_waits_for_one_click(self, duckdb_session: Session):
+        dm, gs, first, second = self._two_maps(duckdb_session)
+        for target in (second, first):
+            table_svc.update_table_state(
+                duckdb_session, gs.id, dm, TableStateUpdate(active_map_id=target.id)
+            )
+        assert "t1" not in [t.id for t in table_svc.get_projection(duckdb_session, gs.id).tokens]
+        table_svc.show_tokens(duckdb_session, gs.id, dm, ids=["t1"])
+        assert "t1" in [t.id for t in table_svc.get_projection(duckdb_session, gs.id).tokens]
+
+    def test_a_caller_that_sets_the_tokens_itself_is_left_alone(self, duckdb_session: Session):
+        dm, gs, _first, second = self._two_maps(duckdb_session)
+        table_svc.update_table_state(
+            duckdb_session,
+            gs.id,
+            dm,
+            TableStateUpdate(active_map_id=second.id, tokens=[_wolf(7, stage=None)]),
+        )
+        assert [t.id for t in table_svc.get_projection(duckdb_session, gs.id).tokens] == ["t7"]
+
+    def test_between_floors_of_one_map_nothing_is_held_back(self, duckdb_session: Session):
+        dm, campaign, gs, ground, _pc = _table(duckdb_session)
+        upper = map_svc.create_map(
+            duckdb_session,
+            campaign.id,
+            dm,
+            BattleMapCreate(
+                name="Loft",
+                image_url="https://blob.example/loft.jpg",
+                width=2000,
+                height=1400,
+                grid_size=140,
+                board_id=ground.id,
+            ),
+        )
+        _set_tokens(duckdb_session, gs, dm, ground, [_wolf(1, stage=None, floor=str(ground.id))])
+        for target in (upper, ground):
+            table_svc.update_table_state(
+                duckdb_session, gs.id, dm, TableStateUpdate(active_map_id=target.id)
+            )
+        raw = table_svc.get_table_state(duckdb_session, gs.id, dm).tokens
+        assert raw[0].get("stage") is None
+        assert [t.id for t in table_svc.get_projection(duckdb_session, gs.id).tokens] == ["t1"]
+
+    def test_left_behind_keeps_a_floor_of_the_map_it_leaves(self):
+        out = table_stage.left_behind(
+            [
+                {"id": "a", "kind": "monster", "floor": "f2"},
+                {"id": "b", "kind": "monster", "floor": "elsewhere"},
+                {"id": "c", "kind": "pc"},
+            ],
+            "f1",
+            ["f1", "f2"],
+        )
+        assert [(t.get("stage"), t.get("floor")) for t in out] == [
+            ("held", "f2"),
+            ("held", "f1"),
+            (None, None),
+        ]

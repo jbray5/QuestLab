@@ -59,6 +59,37 @@ def staged(token: Any) -> bool:
     return isinstance(token, dict) and bool(token.get("stage"))
 
 
+def left_behind(
+    tokens: Iterable[Any], left_map_id: str, left_floor_ids: Iterable[str]
+) -> list[dict]:
+    """The tokens of a table that is leaving one map for another.
+
+    The party and whoever walks with it go where the table goes. A monster does
+    not: one the players were shown stays on the map it stood on, waiting there
+    like a token that was set up ahead (``held``), so the next map opens without
+    the last map's fight on it. Going back, it is on the DM's screens where it
+    stood, one click from the players'.
+
+    Args:
+        tokens: The stored tokens (plain dicts).
+        left_map_id: The map the table is leaving.
+        left_floor_ids: Every floor of that map's board, when it has floors.
+
+    Returns:
+        New token dicts; the caller's are not changed.
+    """
+    floors = set(left_floor_ids)
+    out: list[dict] = []
+    for token in tokens:
+        fresh = dict(token)
+        if fresh.get("kind") == "monster" and not staged(fresh):
+            fresh["stage"] = HELD
+            if fresh.get("floor") not in floors:
+                fresh["floor"] = left_map_id
+        out.append(fresh)
+    return out
+
+
 def unshown_combatants(tokens: Iterable[Any], combatants: Iterable[Any]) -> set[str]:
     """The combat rows whose tokens the players have not been shown.
 

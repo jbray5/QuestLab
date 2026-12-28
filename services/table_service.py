@@ -204,7 +204,13 @@ def update_table_state(
         # never lands clumped inside the old map's footprint. Only when the caller
         # is not already setting positions itself.
         if not same_board and "tokens" not in patch:
-            carried = _rescale_tokens_for_map(list(state.tokens or []), old_map, switched_to)
+            going = list(state.tokens or [])
+            # A monster the players were shown stays on the map it stood on; only
+            # the party and whoever walks with it come along.
+            if old_map is not None:
+                left_floors = {str(f.id) for f in battle_map_service.floors_of(db, old_map)}
+                going = table_stage.left_behind(going, str(old_map.id), left_floors)
+            carried = _rescale_tokens_for_map(going, old_map, switched_to)
             if carried:
                 patch["tokens"] = carried
         # Plan 148 — arriving on a board from somewhere else, everyone who came
