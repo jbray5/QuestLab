@@ -776,7 +776,7 @@ export default function EngineTable() {
             <GpuPost fast={fast} diorama={!!map.free && map.surface === "built" && !painted} />
           </Suspense>
         ) : (
-          <Post fast={fast} cinema={cinema} lines={data?.look === "lines"} diorama={!!map.free && map.surface === "built" && !painted} shafts={map.dusk && (map.canopy || map.woods || map.trees?.length) ? 0.005 : 0} focus={focus ? [focus.at.x, 0.9, focus.at.z] : active ? [active.cell.x, 1.0, active.cell.z] : null} />
+          <Post fast={fast} cinema={cinema} lines={data?.look === "lines"} vivid={map.light === "day" && !!map.dusk} diorama={!!map.free && map.surface === "built" && !painted} shafts={map.dusk && (map.canopy || map.woods || map.trees?.length) ? 0.005 : 0} focus={focus ? [focus.at.x, 0.9, focus.at.z] : active ? [active.cell.x, 1.0, active.cell.z] : null} />
         )}
       </Canvas>
     </div>

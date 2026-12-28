@@ -4,8 +4,10 @@ import * as THREE from "three";
 
 import type { MapDef } from "../maps";
 import { Bedrock } from "./Bedrock";
+import { Blooms } from "./Blooms";
 import { CanopyLeaves } from "./Canopy";
 import { Dressing } from "./Dressing";
+import { Drift } from "./Drift";
 import { GreatWall } from "./Hollow";
 import { ForestFloor } from "./ForestFloor";
 import { Lamps, Optional } from "./Lamps";
@@ -44,6 +46,7 @@ function Ground({ map, around, onClick }: { map: MapDef; /** Only round the outs
       <ForestFloor map={map} plan={plan} sunk={around} onClick={onClick} />
       {/* Nothing grows where the only light is a lamp's. */}
       {map.light !== "torches" && <Undergrowth map={map} plan={plan} around={around} />}
+      {map.light !== "torches" && <Blooms map={map} plan={plan} around={around} />}
       {/* Photoscans from a CDN: the place stands without them if they will not come. */}
       {map.light !== "torches" && (
         <Optional>
@@ -82,6 +85,8 @@ export function Grove({
       {map.hollow && <GreatWall map={map} hollow={map.hollow} onClick={onClick} />}
       {map.canopy && <CanopyLeaves map={map} canopy={map.canopy} />}
       {!!map.lamps?.length && <Lamps map={map} />}
+      {/* Only where there is a day to go: a place lit by its lamps alone keeps its own air. */}
+      {map.light === "day" && <Drift map={map} />}
     </>
   );
 }

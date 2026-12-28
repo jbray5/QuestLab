@@ -31,6 +31,12 @@ import { silverLantern } from "./silver";
  */
 const METRE = 1 / 1.524;
 const WARM = "#ffb463";
+/**
+ * Glass for a lamp the scene gives no colour of its own (Plan 164). Mostly warm, so a place still
+ * reads as lamplit, with a cool pane here and there. The light it throws is halfway back to plain
+ * lamplight: the glass is what is coloured, the room is only touched by it.
+ */
+const GLASS = ["#ffb463", "#ff7f8e", "#ffd45e", "#5fd6e8", "#ffa24a", "#ff9ec4"];
 /** How large a lamp has to be before what stands round it throws a shadow. */
 const GREAT = 1.5;
 /** How much of a great lamp's light falls on the floor under it, against what goes everywhere. */
@@ -192,7 +198,9 @@ function Lantern({ map, lamp, index }: { map: MapDef; lamp: Lamp; index: number 
     return !!wall && insideWall(wall, x, z);
   }, [map, x, z]);
   const floor = groundAt(map, lamp.u, lamp.v);
-  const colour = lamp.colour ?? WARM;
+  // A plain lamp takes its glass from the set, by its place in the list; one the scene colours, leaves unlit or makes of silver is as written.
+  const pane = useMemo(() => (lamp.colour || lamp.unlit || lamp.make === "silver" ? null : new THREE.Color(GLASS[index % GLASS.length])), [lamp.colour, lamp.unlit, lamp.make, index]);
+  const colour = useMemo(() => lamp.colour ?? (pane ? `#${new THREE.Color(WARM).lerp(pane, 0.5).getHexString()}` : WARM), [lamp.colour, pane]);
   const light = useRef<THREE.PointLight>(null);
   const other = useRef<THREE.PointLight>(null);
   const onFloor = useRef<THREE.SpotLight>(null);
@@ -343,6 +351,7 @@ function Lantern({ map, lamp, index }: { map: MapDef; lamp: Lamp; index: number 
       halo.current.material.opacity = (0.16 + 0.5 * seen) * f * burn.on;
       halo.current.scale.setScalar((1.1 + 1.5 * seen) * size * (1 + 1.2 * flare * flare));
       halo.current.material.color.copy(burn.b).lerp(burn.a, 1 - burn.two * (1 - breath));
+      if (pane) halo.current.material.color.copy(pane);
     }
     if (flame.current) {
       flame.current.visible = burn.on > 0.02;
@@ -350,7 +359,7 @@ function Lantern({ map, lamp, index }: { map: MapDef; lamp: Lamp; index: number 
       (flame.current.material as THREE.MeshBasicMaterial).color.copy(burn.a).multiplyScalar(4);
     }
     // The panes, which share this one colour: dark glass until it burns.
-    glow.copy(burn.a).multiplyScalar(2.4 * burn.on);
+    glow.copy(pane ?? burn.a).multiplyScalar(2.4 * burn.on);
   });
 
   return (

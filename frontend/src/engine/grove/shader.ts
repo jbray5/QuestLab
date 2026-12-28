@@ -24,6 +24,8 @@ export const grove = {
   lit: { value: null as LampLight | null },
   /** Whether the table has filled in one carved panel of this map's lamps (Plan 162). */
   mark: { value: false },
+  /** Whether the frame is being redrawn as outlines (Plan 162): what is only a glow in the air is put away while it is. */
+  outline: { value: false },
 };
 
 /**
