@@ -30,8 +30,10 @@ function smooth(a: number, b: number, x: number): number {
 export function groveLight(map: MapDef, darkness: number, overcast: boolean) {
   const night = clamp01(darkness);
   const sky = new THREE.Color(map.sky ?? "#b7c6a2");
+  // A place that gives its sky as night-black has no day sky over it: its colour is left as given.
+  const open = smooth(0.1, 0.4, sky.getHSL({ h: 0, s: 0, l: 0 }).l);
   // The haze is half the map's own colour and half a cool mint: far things go blue-green, the way they do in a painting.
-  if (!overcast) sky.lerp(new THREE.Color("#bfe6dc"), 0.55);
+  if (!overcast) sky.lerp(new THREE.Color("#bfe6dc"), 0.55 * open);
   if (overcast) sky.lerp(new THREE.Color("#8e979c"), 0.6);
   // The sky goes rose and gold before it goes to night.
   const bg = sky.clone().lerp(new THREE.Color("#f0a273"), smooth(0.15, 0.45, night) * (1 - smooth(0.45, 0.75, night)) * 0.65).lerp(NIGHT_SKY, smooth(0.35, 0.9, night));
@@ -50,7 +52,7 @@ export function groveLight(map: MapDef, darkness: number, overcast: boolean) {
     env: (overcast ? 0.4 : 0.8) * (1 - 0.86 * smooth(0.2, 0.85, night)),
     // Thinner by day than it was: seen from above, haze lies over the whole floor and takes its colour out.
     haze: (map.fog ?? 0.008) * (0.72 + 1.88 * smooth(0.3, 0.9, night)) * (overcast ? 1.6 : 1),
-    zenith: sky.clone().lerp(new THREE.Color("#4f9dea"), overcast ? 0.1 : 0.72).lerp(new THREE.Color("#070b22"), smooth(0.3, 0.9, night)),
+    zenith: sky.clone().lerp(new THREE.Color("#4f9dea"), overcast ? 0.1 : 0.72 * open).lerp(new THREE.Color("#070b22"), smooth(0.3, 0.9, night)),
     /** How far the stars are out, 0 to 1. */
     stars: overcast ? 0 : smooth(0.45, 0.9, night),
     glow: sun.clone().multiplyScalar(overcast ? 0.1 : 0.5 * (1 - 0.7 * smooth(0.5, 0.9, night))),

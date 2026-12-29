@@ -3,8 +3,9 @@ import { Suspense } from "react";
 import * as THREE from "three";
 
 import type { MapDef } from "../maps";
+import { underground } from "../maps";
 import { Bedrock } from "./Bedrock";
-import { Blooms } from "./Blooms";
+import { Blooms, DeepBlooms } from "./Blooms";
 import { CanopyLeaves } from "./Canopy";
 import { Dressing } from "./Dressing";
 import { Drift } from "./Drift";
@@ -85,8 +86,9 @@ export function Grove({
       {map.hollow && <GreatWall map={map} hollow={map.hollow} onClick={onClick} />}
       {map.canopy && <CanopyLeaves map={map} canopy={map.canopy} />}
       {!!map.lamps?.length && <Lamps map={map} />}
-      {/* Only where there is a day to go: a place lit by its lamps alone keeps its own air. */}
-      {map.light === "day" && <Drift map={map} />}
+      {/* Where the sky does not reach, what grows is the kind that gives its own light, along the foot of the walls. */}
+      {underground(map) && <DeepBlooms map={map} />}
+      <Drift map={map} />
     </>
   );
 }

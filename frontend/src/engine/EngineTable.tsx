@@ -20,7 +20,7 @@ import { Warmer } from "./Warmer";
 import { useWarming } from "./warming";
 import { buildFog } from "./fogOfWar";
 import { Ping, TitleCard } from "./Fx";
-import { groundAt, toWorld } from "./maps";
+import { groundAt, toWorld, underground } from "./maps";
 import { type HitFx, Party } from "./Party";
 import { FpsProbe } from "./FpsProbe";
 import { grove } from "./grove/shader";
@@ -776,7 +776,7 @@ export default function EngineTable() {
             <GpuPost fast={fast} diorama={!!map.free && map.surface === "built" && !painted} />
           </Suspense>
         ) : (
-          <Post fast={fast} cinema={cinema} lines={data?.look === "lines"} vivid={map.light === "day" && !!map.dusk} diorama={!!map.free && map.surface === "built" && !painted} shafts={map.dusk && (map.canopy || map.woods || map.trees?.length) ? 0.005 : 0} focus={focus ? [focus.at.x, 0.9, focus.at.z] : active ? [active.cell.x, 1.0, active.cell.z] : null} />
+          <Post fast={fast} cinema={cinema} lines={data?.look === "lines"} vivid={!map.dusk ? 0 : underground(map) ? 0.5 : 1} diorama={!!map.free && map.surface === "built" && !painted} shafts={map.dusk && (map.canopy || map.woods || map.trees?.length) ? 0.005 : 0} focus={focus ? [focus.at.x, 0.9, focus.at.z] : active ? [active.cell.x, 1.0, active.cell.z] : null} />
         )}
       </Canvas>
     </div>

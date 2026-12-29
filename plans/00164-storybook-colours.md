@@ -47,8 +47,27 @@ own `sky`, `sun`, `haze` and lamp colours still win.
 - `engine/grove/Undergrowth.tsx` — fresher grass tints.
 - `engine/grove/shader.ts` — `grove.outline`, set by `Post` while the outline look is on.
 
+### Second pass, same day: places the sky does not reach
+The DM asked that the lamplit places and the ones roofed with rock get some of this too, in a smaller
+measure. `maps.ts` has the test, `underground(map)`: `light: "torches"`, or a rock plan with a roof.
+
+- `engine/grove/Blooms.tsx` — `DeepBlooms`: no flowers, and mostly the pale mushroom, in a few crowds
+  along the foot of the wall. In a room of living wood that is round the inside of it, clear of doors
+  and of the ways down into it; in rock it is a step out from the rock's edge, found by walking the
+  rock plan (`rockAt`, new in `rockPlan.ts`). They glow at any hour, a little under a full night's
+  glow, and the light on the ground under them is held low.
+- `engine/grove/Drift.tsx` — now mounted for every map with scene data. Where the sky does not reach
+  there are fewer points, none inside solid rock or outside the room, and two colours only (pale blue
+  and warm white), so no mote is a colour a lamp there might later be lit in. A point is also held to
+  a largest size on screen, everywhere: one against the lens was a blob.
+- `engine/Post.tsx` — `vivid` is a number. 1 as before; an underground map with scene data gets 0.5,
+  half of the way from the old grade.
+- `engine/grove/daylight.ts` — a map that gives its own sky as night-black keeps it. The first pass
+  mixed mint and blue into every sky, and a rock-roofed day map came out with a pale green edge.
+
 ## Limits
-- Only maps with scene data and `light: "day"`. A map lit by its lamps alone is unchanged, on purpose.
+- Only maps with scene data. Day-lit ones get all of it; underground ones the smaller measure above.
+  Lamps that carry their own colour are never touched.
 - The flat 2D board is unchanged.
 - Flowers and mushrooms are larger than life: a true flower is under a pixel from table height.
 - Fast mode: fewer flowers and motes; everything else the same.
@@ -60,6 +79,9 @@ own `sky`, `sun`, `haze` and lamp colours still win.
 - Frame rate, 14 s settle then 8 s measured, each part off and on: 77.4 to 77.9 in every case.
 - A lamplit scene compared pixel for pixel before and after: mean difference under 1 of 255.
 - The outline look and Fast mode viewed.
+- Second pass: the two underground scenes before and after, from above and low; no page errors; both
+  still at the display's 144. The outline look against `main`, side by side, and its frame rate: 75.2
+  on `main`, 72.4 here.
 
 ## Decision Log
 | Date | Decision | Options | Chosen | Reason |
@@ -68,6 +90,8 @@ own `sky`, `sun`, `haze` and lamp colours still win.
 | 12/28 | How a lamp gets coloured glass | new scene field, by rule | by rule | no schema change; a scene's own colour still wins |
 | 12/28 | Which maps | all, day-lit with scene data | day-lit with scene data | lamplit places were tuned as they are |
 | 12/28 | Evening fireflies | keep stock ones too, hand over | hand over | the stock ones show a black square each |
+| 12/28 | Underground places | leave alone, full measure, smaller measure | smaller measure | the DM's word; these places were tuned to be dim and should stay so |
+| 12/28 | Colours of the motes underground | the four outdoors, two | two | a lamp there can be lit in colours that mean something at the table |
 
 ## Surprises and Discoveries
 - Saturating the map's own haze colour turned a grey-green into lime and washed out the view from
@@ -75,3 +99,6 @@ own `sky`, `sun`, `haze` and lamp colours still win.
 - A frame-rate reading taken 11 s after load is still warming and reads up to 15% low. Settle 14 s.
 - A point drawn with alpha 1 across its whole square shows that square under ambient occlusion: write
   the falloff to alpha too.
+- "Lit by its lamps" is not the same as `light: "torches"`: a place roofed with rock can be a day map
+  with a black sky. The first pass's rule (day-lit means open country) was wrong for it, and nobody had
+  looked. Check every kind of scene, not the two the work was meant for.

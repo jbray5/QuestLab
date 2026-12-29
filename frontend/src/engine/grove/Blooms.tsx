@@ -3,11 +3,12 @@ import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
 import type { MapDef } from "../maps";
-import { landAt, toWorld } from "../maps";
+import { insideWall, landAt, toWorld } from "../maps";
 import { useQuality } from "../quality";
 import { mergeGeometries, wallPlan, wallPoint } from "./geom";
 import { glowTexture } from "./leafArt";
 import type { GroundPlan } from "./plan";
+import { rockAt } from "./rockPlan";
 import { grove, noise2, patch, rnd, translucent, upLit, wind } from "./shader";
 
 /**
@@ -22,6 +23,10 @@ import { grove, noise2, patch, rnd, translucent, upLit, wind } from "./shader";
  * Two mushrooms. One is the red cap with pale spots. The other is slender and
  * pale blue, and gives off its own light: a glimmer by day, and by night a
  * glow that pools on the ground round it.
+ *
+ * Where the sky does not reach there are no flowers, and it is always the pale
+ * one's hour: a few crowds of them stand at the foot of the wall, of wood or of
+ * rock, and glow at any time of day.
  */
 const TAU = Math.PI * 2;
 /** How far past the picture the flowers go on. */
@@ -35,6 +40,8 @@ const FLOWERS: [string, string][] = [
 ];
 /** The light the pale mushroom gives off. */
 const GLOW = "#49dcff";
+/** How far gone the day counts as where the sky does not reach: the glow there is held a little under a full night's. */
+const DEEP = 0.8;
 
 interface Spot {
   x: number;
@@ -132,11 +139,11 @@ function paleCap(): THREE.BufferGeometry {
   return mergeGeometries([stem, cap, under]);
 }
 
-/** Shine with the vertex colours, a little by day and fully by night. */
-function shines<T extends THREE.Material>(mat: T, tint: string): T {
+/** Shine with the vertex colours, a little by day and fully by night. `day` is the daylight it goes by. */
+function shines<T extends THREE.Material>(mat: T, tint: string, day: { value: number }): T {
   const c = new THREE.Color(tint);
   return patch(mat, `shine:${tint}`, (shader) => {
-    shader.uniforms.uDay = grove.day;
+    shader.uniforms.uDay = day;
     shader.fragmentShader = shader.fragmentShader
       .replace("void main() {", "uniform float uDay;\nvoid main() {")
       .replace(
@@ -169,12 +176,48 @@ function smooth(a: number, b: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
+interface Spots {
+  flowers: Spot[][];
+  red: Spot[];
+  pale: Spot[];
+  pools: Spot[];
+}
+
+/**
+ * Mushrooms stand in small crowds on one side of a thing's foot. This gives the means of standing one:
+ * round a middle, `far` from it, wherever `ok` allows, with `glow` the chance that the crowd is the pale kind.
+ */
+function crowds(map: MapDef, into: Spots, ok: (x: number, z: number) => boolean, glow: number) {
+  return (cx: number, cz: number, far: number, seed: number) => {
+    const glowing = rnd(seed, 311) < glow;
+    const n = 3 + Math.floor(rnd(seed, 312) * (glowing ? 6 : 3));
+    const a0 = rnd(seed, 313) * TAU;
+    let sx = 0;
+    let sz = 0;
+    let sy = 0;
+    let stood = 0;
+    for (let i = 0; i < n; i++) {
+      const a = a0 + (i - n / 2) * (0.5 / Math.max(0.6, far)) + (rnd(seed + i, 314) - 0.5) * 0.3;
+      const d = far + 0.06 + rnd(seed + i, 315) * 0.38;
+      const x = cx + Math.sin(a) * d;
+      const z = cz + Math.cos(a) * d;
+      if (!ok(x, z)) continue;
+      const y = landAt(map, x / map.w + 0.5, z / map.h + 0.5) - 0.015;
+      const spot = { x, y, z, turn: rnd(seed + i, 316) * TAU, scale: glowing ? 0.14 + 0.14 * rnd(seed + i, 317) : 0.17 + 0.16 * rnd(seed + i, 317) };
+      (glowing ? into.pale : into.red).push(spot);
+      sx += x;
+      sz += z;
+      sy += y;
+      stood++;
+    }
+    if (glowing && stood > 1) into.pools.push({ x: sx / stood, y: sy / stood + 0.05, z: sz / stood, turn: 0, scale: 1.5 + 0.12 * stood });
+  };
+}
+
 /** Where everything stands. Worked out once from the plan; the same every time. */
-function layOut(map: MapDef, plan: GroundPlan, fast: boolean, around: boolean) {
-  const flowers: Spot[][] = FLOWERS.map(() => []);
-  const red: Spot[] = [];
-  const pale: Spot[] = [];
-  const pools: Spot[] = [];
+function layOut(map: MapDef, plan: GroundPlan, fast: boolean, around: boolean): Spots {
+  const spots: Spots = { flowers: FLOWERS.map(() => []), red: [], pale: [], pools: [] };
+  const { flowers } = spots;
   const uvOf = (x: number, z: number): [number, number] => [x / map.w + 0.5, z / map.h + 0.5];
   const onMap = (u: number, v: number) => u > 0 && u < 1 && v > 0 && v < 1;
   const feet = [...(map.trunks ?? []), ...(map.trees ?? [])].map((t) => ({ at: toWorld(map, t.u, t.v), r: t.r * 1.7 }));
@@ -204,32 +247,8 @@ function layOut(map: MapDef, plan: GroundPlan, fast: boolean, around: boolean) {
     }
   }
 
-  // Mushrooms: a small crowd on one side of a thing's foot.
-  const crowd = (cx: number, cz: number, far: number, seed: number) => {
-    const glowing = rnd(seed, 311) < 0.55;
-    const n = 3 + Math.floor(rnd(seed, 312) * (glowing ? 6 : 3));
-    const a0 = rnd(seed, 313) * TAU;
-    let sx = 0;
-    let sz = 0;
-    let sy = 0;
-    let stood = 0;
-    for (let i = 0; i < n; i++) {
-      const a = a0 + (i - n / 2) * (0.5 / Math.max(0.6, far)) + (rnd(seed + i, 314) - 0.5) * 0.3;
-      const d = far + 0.06 + rnd(seed + i, 315) * 0.38;
-      const x = cx + Math.sin(a) * d;
-      const z = cz + Math.cos(a) * d;
-      const [u, v] = uvOf(x, z);
-      if (plan.bare(u, v) > 0.5) continue;
-      const y = landAt(map, u, v) - 0.015;
-      const spot = { x, y, z, turn: rnd(seed + i, 316) * TAU, scale: glowing ? 0.14 + 0.14 * rnd(seed + i, 317) : 0.17 + 0.16 * rnd(seed + i, 317) };
-      (glowing ? pale : red).push(spot);
-      sx += x;
-      sz += z;
-      sy += y;
-      stood++;
-    }
-    if (glowing && stood > 1) pools.push({ x: sx / stood, y: sy / stood + 0.05, z: sz / stood, turn: 0, scale: 1.5 + 0.12 * stood });
-  };
+  // Mushrooms, wherever the ground is not worn bare.
+  const crowd = crowds(map, spots, (x, z) => plan.bare(...uvOf(x, z)) <= 0.5, 0.55);
   if (!around) {
     (map.trees ?? []).forEach((t, i) => {
       if (rnd(i, 321) > 0.6) return;
@@ -267,13 +286,62 @@ function layOut(map: MapDef, plan: GroundPlan, fast: boolean, around: boolean) {
     if (onMap(u, v) || !clear(x, z)) continue;
     crowd(x, z, 0.15, 2600 + n * 13);
   }
-  return { flowers, red, pale, pools };
+  return spots;
 }
 
-export function Blooms({ map, plan, around = false }: { map: MapDef; plan: GroundPlan; /** Only outside the picture. */ around?: boolean }) {
-  const { fast } = useQuality();
+/** Where the pale ones stand in a place the sky does not reach: along the foot of its wall, and nowhere in the middle of the floor. */
+function layOutDeep(map: MapDef, fast: boolean): Spots {
+  const spots: Spots = { flowers: FLOWERS.map(() => []), red: [], pale: [], pools: [] };
+  // A room in living wood: round the inside of its wall, clear of the doors and of the ways down into it.
+  const wall = wallPlan(map);
+  if (wall && map.hollow) {
+    const doors = map.hollow.doors.map((d) => toWorld(map, d.u, d.v));
+    const ways = (map.spans ?? []).flatMap((s) => s.pts.map(([u, v]) => ({ at: toWorld(map, u, v), r: s.w / 2 + 1 })));
+    const free = (x: number, z: number) => insideWall(wall, x, z, -0.15) && doors.every((d) => Math.hypot(x - d[0], z - d[1]) > 2.4) && ways.every((w) => Math.hypot(x - w.at[0], z - w.at[1]) > w.r);
+    const crowd = crowds(map, spots, free, 0.85);
+    const stops = Math.max(6, Math.round((wall.a + wall.b) * (fast ? 0.7 : 1.1)));
+    for (let n = 0; n < stops; n++) {
+      if (rnd(n, 341) > 0.42) continue;
+      const [x, z] = wallPoint(wall, (n / stops) * TAU + rnd(n, 342) * 0.25);
+      const away = Math.hypot(x - wall.ox, z - wall.oz) || 1;
+      crowd(x - ((x - wall.ox) / away) * 0.75, z - ((z - wall.oz) / away) * 0.75, 0.15, 3100 + n * 13);
+    }
+  }
+  // A place cut from rock: here and there along the foot of the rock, a step out from it.
+  const rock = map.bedrock;
+  if (rock) {
+    const at = (x: number, z: number) => rockAt(rock, x / map.w + 0.5, z / map.h + 0.5);
+    const onMap = (x: number, z: number) => Math.abs(x) < map.w / 2 - 0.3 && Math.abs(z) < map.h / 2 - 0.3;
+    const crowd = crowds(map, spots, (x, z) => onMap(x, z) && at(x, z) < 0.22, 0.85);
+    // Walk a fine grid for the rock's edge; keep at most one find to each wide square of floor, and not every one of those.
+    const fine = 0.4;
+    const wide = fast ? 4 : 3;
+    const cols = Math.ceil(map.w / wide);
+    const taken = new Set<number>();
+    for (let z = -map.h / 2 + fine; z < map.h / 2 - fine; z += fine) {
+      for (let x = -map.w / 2 + fine; x < map.w / 2 - fine; x += fine) {
+        const f = at(x, z);
+        if (f < 0.3 || f > 0.5) continue;
+        const square = Math.floor((z + map.h / 2) / wide) * cols + Math.floor((x + map.w / 2) / wide);
+        if (taken.has(square)) continue;
+        taken.add(square);
+        if (rnd(square, 351) > 0.3) continue;
+        // Away from the rock, by the way the plan falls.
+        const gx = at(x + 0.3, z) - at(x - 0.3, z);
+        const gz = at(x, z + 0.3) - at(x, z - 0.3);
+        const g = Math.hypot(gx, gz);
+        if (g < 0.02) continue;
+        const out = 0.55 + rnd(square, 352) * 0.25;
+        crowd(x - (gx / g) * out, z - (gz / g) * out, 0.1, 3600 + square * 13);
+      }
+    }
+  }
+  return spots;
+}
+
+/** Everything in a lay-out, standing: one mesh to each kind, and the light on the ground under the pale ones. */
+function Standing({ spots, deep = false }: { spots: Spots; /** The sky does not reach here: the pale ones glow at any hour. */ deep?: boolean }) {
   const built = useMemo(() => {
-    const spots = layOut(map, plan, fast, around);
     const made: { dispose: () => void }[] = [];
     const keep = <T extends { dispose: () => void }>(x: T): T => {
       made.push(x);
@@ -284,26 +352,27 @@ export function Blooms({ map, plan, around = false }: { map: MapDef; plan: Groun
     translucent(petals, 0.06);
     wind(petals, "stem", 0.09, 1.5);
     const caps = keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0 }));
-    const lit = keep(shines(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0 }), GLOW));
+    const lit = keep(shines(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0 }), GLOW, deep ? { value: 1 - DEEP } : grove.day));
     const tex = keep(glowTexture());
     const pool = keep(new THREE.MeshBasicMaterial({ map: tex, color: GLOW, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false }));
     const meshes = [
       ...FLOWERS.map(([petal, heart], i) => instanced(keep(flower(petal, heart)), petals, spots.flowers[i])),
       instanced(keep(redCap()), caps, spots.red),
       instanced(keep(paleCap()), lit, spots.pale),
-    ];
+    ].filter((m) => m.count > 0);
     const pools = instanced(keep(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)), pool, spots.pools);
     pools.receiveShadow = false;
     pools.renderOrder = 4;
     return { meshes, pools, made };
-  }, [map, plan, fast, around]);
+  }, [spots, deep]);
   useEffect(() => () => built.made.forEach((m) => m.dispose()), [built]);
   const onGround = useRef<THREE.InstancedMesh>(null);
   useFrame(() => {
     const pools = onGround.current;
     if (!pools) return;
     // The light on the ground comes up as the day goes.
-    const night = 1 - grove.day.value;
+    // Where there is no day to go it is held low: on a floor with no other light on it, a little is a great deal.
+    const night = deep ? 0.4 : 1 - grove.day.value;
     (pools.material as THREE.MeshBasicMaterial).opacity = 0.5 * night;
     pools.visible = night > 0.03;
   });
@@ -315,4 +384,17 @@ export function Blooms({ map, plan, around = false }: { map: MapDef; plan: Groun
       <primitive ref={onGround} object={built.pools} />
     </>
   );
+}
+
+export function Blooms({ map, plan, around = false }: { map: MapDef; plan: GroundPlan; /** Only outside the picture. */ around?: boolean }) {
+  const { fast } = useQuality();
+  const spots = useMemo(() => layOut(map, plan, fast, around), [map, plan, fast, around]);
+  return <Standing spots={spots} />;
+}
+
+/** The pale mushrooms of a place the sky does not reach (see `underground`). */
+export function DeepBlooms({ map }: { map: MapDef }) {
+  const { fast } = useQuality();
+  const spots = useMemo(() => layOutDeep(map, fast), [map, fast]);
+  return <Standing spots={spots} deep />;
 }
