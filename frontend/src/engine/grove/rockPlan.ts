@@ -114,6 +114,21 @@ function inside(pts: [number, number][], u: number, v: number): boolean {
   return within;
 }
 
+/** How much rock the plan has at a picture point, 0 to 1. A half is where the rock ends, give or take the softening its built shape adds. */
+export function rockAt(plan: Bedrock, u: number, v: number): number {
+  const x = Math.min(plan.cols - 1, Math.max(0, u * plan.cols - 0.5));
+  const y = Math.min(plan.rows - 1, Math.max(0, v * plan.rows - 0.5));
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const x1 = Math.min(plan.cols - 1, x0 + 1);
+  const y1 = Math.min(plan.rows - 1, y0 + 1);
+  const fx = x - x0;
+  const fy = y - y0;
+  const top = plan.cells[y0 * plan.cols + x0] * (1 - fx) + plan.cells[y0 * plan.cols + x1] * fx;
+  const bot = plan.cells[y1 * plan.cols + x0] * (1 - fx) + plan.cells[y1 * plan.cols + x1] * fx;
+  return top * (1 - fy) + bot * fy;
+}
+
 /**
  * The plan as a smooth field on the working grid: above a half is rock. The grid reaches past the
  * picture, and out there the plan carries on as it was at the edge: rock that runs off the picture
@@ -123,19 +138,7 @@ function inside(pts: [number, number][], u: number, v: number): boolean {
 function fieldOf(plan: Bedrock, nx: number, nz: number, uOf: (i: number) => number, vOf: (j: number) => number): Float32Array {
   const raw = new Float32Array(nx * nz);
   for (let j = 0; j < nz; j++) {
-    for (let i = 0; i < nx; i++) {
-      const x = Math.min(plan.cols - 1, Math.max(0, uOf(i) * plan.cols - 0.5));
-      const y = Math.min(plan.rows - 1, Math.max(0, vOf(j) * plan.rows - 0.5));
-      const x0 = Math.floor(x);
-      const y0 = Math.floor(y);
-      const x1 = Math.min(plan.cols - 1, x0 + 1);
-      const y1 = Math.min(plan.rows - 1, y0 + 1);
-      const fx = x - x0;
-      const fy = y - y0;
-      const top = plan.cells[y0 * plan.cols + x0] * (1 - fx) + plan.cells[y0 * plan.cols + x1] * fx;
-      const bot = plan.cells[y1 * plan.cols + x0] * (1 - fx) + plan.cells[y1 * plan.cols + x1] * fx;
-      raw[j * nx + i] = top * (1 - fy) + bot * fy;
-    }
+    for (let i = 0; i < nx; i++) raw[j * nx + i] = rockAt(plan, uOf(i), vOf(j));
   }
   // One soft pass, so a plan drawn in cells does not come out in steps.
   const field = new Float32Array(nx * nz);

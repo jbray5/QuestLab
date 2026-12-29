@@ -3,9 +3,12 @@ import { Suspense } from "react";
 import * as THREE from "three";
 
 import type { MapDef } from "../maps";
+import { underground } from "../maps";
 import { Bedrock } from "./Bedrock";
+import { Blooms, DeepBlooms } from "./Blooms";
 import { CanopyLeaves } from "./Canopy";
 import { Dressing } from "./Dressing";
+import { Drift } from "./Drift";
 import { GreatWall } from "./Hollow";
 import { ForestFloor } from "./ForestFloor";
 import { Lamps, Optional } from "./Lamps";
@@ -44,6 +47,7 @@ function Ground({ map, around, onClick }: { map: MapDef; /** Only round the outs
       <ForestFloor map={map} plan={plan} sunk={around} onClick={onClick} />
       {/* Nothing grows where the only light is a lamp's. */}
       {map.light !== "torches" && <Undergrowth map={map} plan={plan} around={around} />}
+      {map.light !== "torches" && <Blooms map={map} plan={plan} around={around} />}
       {/* Photoscans from a CDN: the place stands without them if they will not come. */}
       {map.light !== "torches" && (
         <Optional>
@@ -82,6 +86,9 @@ export function Grove({
       {map.hollow && <GreatWall map={map} hollow={map.hollow} onClick={onClick} />}
       {map.canopy && <CanopyLeaves map={map} canopy={map.canopy} />}
       {!!map.lamps?.length && <Lamps map={map} />}
+      {/* Where the sky does not reach, what grows is the kind that gives its own light, along the foot of the walls. */}
+      {underground(map) && <DeepBlooms map={map} />}
+      <Drift map={map} />
     </>
   );
 }

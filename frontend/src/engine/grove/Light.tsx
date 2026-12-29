@@ -6,7 +6,7 @@ import type { MapDef } from "../maps";
 import { useQuality } from "../quality";
 import { groveLight } from "./daylight";
 import { sunFrom } from "./geom";
-import { twins } from "./shader";
+import { grove, twins } from "./shader";
 
 /**
  * The light of a place under trees (Plan 149), from noon to night on the DM's
@@ -28,7 +28,18 @@ uniform vec3 uHorizon;
 uniform vec3 uZenith;
 uniform vec3 uGlow;
 uniform vec3 uSun;
+uniform vec2 uStars;
+uniform float uTime;
 varying vec3 vDir;
+// Stars: the sky cut into cells, one cell in sixty holding a point that comes and goes a little.
+float stars(vec3 d) {
+  vec3 p = d * 70.0;
+  vec3 cell = floor(p);
+  float pick = fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+  float lit = step(0.983, pick);
+  float round = smoothstep(0.3, 0.0, length(fract(p) - 0.5));
+  return lit * round * (0.65 + 0.35 * sin(uTime * (1.0 + pick * 3.0) + pick * 90.0));
+}
 void main() {
   // Haze at the horizon (the fog's own colour, so the far wood melts into it), clearer overhead,
   // and a warm bloom round where the light comes from.
@@ -36,12 +47,17 @@ void main() {
   vec3 col = mix(uHorizon, uZenith, pow(up, 0.55));
   float toward = max(0.0, dot(normalize(vDir), uSun));
   col += uGlow * (0.35 * pow(toward, 6.0) + 0.5 * pow(toward, 48.0));
+  if (uStars.x > 0.01) col += vec3(0.82, 0.9, 1.0) * stars(normalize(vDir)) * uStars.x * 1.6 * smoothstep(0.04, 0.3, vDir.y);
   gl_FragColor = vec4(col, 1.0);
 }`;
 
 /** The sky beyond the trees: a dome that keeps the horizon the colour of the haze. */
-function Sky({ horizon, zenith, glow, sun }: { horizon: THREE.Color; zenith: THREE.Color; glow: THREE.Color; sun: THREE.Vector3 }) {
-  const uniforms = useMemo(() => ({ uHorizon: { value: new THREE.Color() }, uZenith: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() }, uSun: { value: new THREE.Vector3() } }), []);
+function Sky({ horizon, zenith, glow, sun, stars }: { horizon: THREE.Color; zenith: THREE.Color; glow: THREE.Color; sun: THREE.Vector3; stars: number }) {
+  const uniforms = useMemo(
+    () => ({ uHorizon: { value: new THREE.Color() }, uZenith: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() }, uSun: { value: new THREE.Vector3() }, uStars: { value: new THREE.Vector2() }, uTime: grove.time }),
+    [],
+  );
+  uniforms.uStars.value.set(stars, 0);
   uniforms.uHorizon.value.copy(horizon);
   uniforms.uZenith.value.copy(zenith);
   uniforms.uGlow.value.copy(glow);
@@ -72,7 +88,7 @@ export function GroveLight({ map, darkness, overcast }: { map: MapDef; darkness:
     <>
       <color attach="background" args={[l.bg]} />
       <fogExp2 attach="fog" args={[l.bg, l.haze]} />
-      <Sky horizon={l.bg} zenith={l.zenith} glow={l.glow} sun={toSun} />
+      <Sky horizon={l.bg} zenith={l.zenith} glow={l.glow} sun={toSun} stars={l.stars} />
       <Environment preset="forest" environmentIntensity={l.env} />
       <hemisphereLight args={[l.skyLight, l.earthLight, l.skyPower]} />
       <directionalLight

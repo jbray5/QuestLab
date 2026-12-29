@@ -365,6 +365,11 @@ export interface MapDef {
   landing?: [number, number];
 }
 
+/** A place the sky does not reach (Plan 164): one lit by its lamps alone, or one roofed with rock. */
+export function underground(m: MapDef): boolean {
+  return m.light === "torches" || !!m.bedrock?.roof;
+}
+
 /** Is a picture point inside an outline? (Even-odd; the outline closes itself.) */
 export function insideOutline(pts: [number, number][], u: number, v: number): boolean {
   let inside = false;

@@ -107,7 +107,8 @@ export function MapScene({
   // A day map whose scene asks for it runs the whole day on the darkness dial: gold, dusk, moonlight.
   const dusk = day && grown && !!map.dusk;
   const bg = map.sky ?? (day ? (overcast ? "#0c0f14" : "#10141c") : "#05060a");
-  const evening = dusk && darkness > 0.33 ? (map.eveningWeather ?? null) : null;
+  // Fireflies at evening are the air's own (Plan 164, see grove/Drift); any other evening weather is still added here.
+  const evening = dusk && darkness > 0.33 && map.eveningWeather !== "fireflies" ? (map.eveningWeather ?? null) : null;
   const inTheAir = weather && weather !== "none" ? weather : (evening ?? map.weather ?? null);
   const daylight = dusk ? groveLight(map, darkness, overcast).day : day ? dim : 0;
   const shown = useMemo(() => visiblePart(map, fog), [map, fog]);

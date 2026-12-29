@@ -72,9 +72,10 @@ function Grass({ map, plan, around }: { map: MapDef; plan: GroundPlan; around: b
     const mats: THREE.Matrix4[] = [];
     const tints: THREE.Color[] = [];
     const dummy = new THREE.Object3D();
-    const lush = new THREE.Color("#a4b070");
-    const dry = new THREE.Color("#c2b47c");
-    const deep = new THREE.Color("#73894a");
+    // Fresh greens (Plan 164): spring grass, with gold where it is dry and a blue-green where it is deep.
+    const lush = new THREE.Color("#8fc476");
+    const dry = new THREE.Color("#c9c070");
+    const deep = new THREE.Color("#5c9868");
     for (let j = 0; j < nz; j++) {
       for (let i = 0; i < nx; i++) {
         const k = j * nx + i;
