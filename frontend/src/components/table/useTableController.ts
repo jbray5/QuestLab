@@ -343,7 +343,12 @@ export function useTableController(sessionId: string, campaignId: string, party:
     if (!state) return;
     const pcs = state.tokens.filter((t) => t.kind === "pc");
     let i = 0;
+    const here = new Set(floors.map((f) => f.id));
     const moved = state.tokens.map((t) => {
+      // A monster the players were shown stays on the map it stood on, as the server keeps it on any other map change.
+      if (t.kind === "monster" && !t.stage && liveMap && liveMap.id !== mapId && !here.has(mapId)) {
+        return { ...t, stage: "held" as const, floor: t.floor && here.has(t.floor) ? t.floor : liveMap.id };
+      }
       if (t.kind !== "pc") return t;
       const nx = Math.round(x + (i - (pcs.length - 1) / 2) * 72);
       i += 1;
