@@ -766,14 +766,39 @@ def party_to_floor(db: DBSession, session_id: uuid.UUID, floor_id: uuid.UUID) ->
     if target.id == shown.id:
         return {"floor_id": str(target.id), "moved": 0}
 
+    moved = _stand_at_landing(state, shown, target, with_company=False)
+    TableStateRepo.save(db, state)
+    publish_table_updated(session_id)
+    return {"floor_id": str(target.id), "moved": moved}
+
+
+def _stand_at_landing(state: TableState, shown: object, target: object, with_company: bool) -> int:
+    """Move the table to ``target`` and stand the party at its landing.
+
+    Every character's token that stood on the floor being left arrives round the
+    new floor's landing, a square apart. With ``with_company`` the tokens that
+    walk with the party (neither a monster nor a light, and not one set up ahead)
+    come too. Everyone else keeps the floor they are on. The state is changed in
+    place and not saved.
+
+    Args:
+        state: The loaded table state row.
+        shown: The floor the table is on.
+        target: The floor to go to, on the same board.
+        with_company: Whether the party's company comes along.
+
+    Returns:
+        How many tokens went.
+    """
     landing = (target.scene or {}).get("landing") if isinstance(target.scene, dict) else None
     u, v = (landing[0], landing[1]) if isinstance(landing, (list, tuple)) else (0.5, 0.5)
     step = float(target.grid_size or 70)
+    walks = ("pc", "custom") if with_company else ("pc",)
     tokens = [dict(t) for t in (state.tokens or [])]
     moved = 0
     for t in tokens:
         here = t.get("floor") in (None, str(shown.id))
-        if t.get("kind") != "pc" or not here:
+        if t.get("kind") not in walks or not here or table_stage.staged(t):
             # Whoever isn't walking with the party keeps the floor they are on.
             if t.get("floor") is None:
                 t["floor"] = str(shown.id)
@@ -786,9 +811,56 @@ def party_to_floor(db: DBSession, session_id: uuid.UUID, floor_id: uuid.UUID) ->
         moved += 1
     state.tokens = tokens
     state.active_map_id = target.id
-    TableStateRepo.save(db, state)
-    publish_table_updated(session_id)
-    return {"floor_id": str(target.id), "moved": moved}
+    return moved
+
+
+def take_party_to_floor(
+    db: DBSession, session_id: uuid.UUID, dm_email: str, floor_id: uuid.UUID
+) -> TableStateRead:
+    """The DM takes the party to another floor of the board that is showing.
+
+    One action for "they go there": the floor becomes the map every screen
+    shows, and the characters and their company who stood on the floor being
+    left stand at the new floor's landing. Monsters, lights and anything set up
+    ahead stay where they are. The DM may do this during a fight.
+
+    Args:
+        db: Active database session.
+        session_id: UUID of the game session.
+        dm_email: Email of the requesting DM.
+        floor_id: The floor to go to.
+
+    Returns:
+        The refreshed TableStateRead.
+
+    Raises:
+        LookupError: If the session does not exist.
+        PermissionError: If the DM does not own the campaign.
+        ValueError: If no map is showing, the floor is on another board, or it
+            has not been revealed yet.
+    """
+    try:
+        session_service.get_session(db, session_id, dm_email)
+    except ValueError as exc:
+        raise LookupError(str(exc)) from exc
+    state = TableStateRepo.get_by_session(db, session_id)
+    shown = (
+        BattleMapRepo.get_by_id(db, state.active_map_id)
+        if state is not None and state.active_map_id
+        else None
+    )
+    if state is None or shown is None:
+        raise ValueError("There is no map on the table.")
+    target = next((f for f in battle_map_service.floors_of(db, shown) if f.id == floor_id), None)
+    if target is None:
+        raise ValueError("That floor is not part of the map on the table.")
+    if target.floor_hidden:
+        raise ValueError("That floor is hidden. Reveal it before putting it on the table.")
+    if target.id != shown.id:
+        _stand_at_landing(state, shown, target, with_company=True)
+        TableStateRepo.save(db, state)
+        publish_table_updated(session_id)
+    return TableStateRead.model_validate(state)
 
 
 def _class_name(pc: object | None) -> str | None:

@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { clone as cloneSkeleton } from "three/examples/jsm/utils/SkeletonUtils.js";
 
+import { patch } from "./grove/shader";
 import { FT_PER_UNIT } from "./heights";
 
 /**
@@ -579,6 +580,54 @@ function measure(root: THREE.Object3D): { height: number; bottom: number; span: 
  * material would have under the room's light.
  */
 const EYE_GLASS = /eyemoisture|cornea|tear|eyereflection|eye_?moist/i;
+/** A part of a figure that is fire: "nya_flame", "torch_flame". */
+const FLAME = /(^|[_\s])flame/i;
+/** Seconds, for every burning material at once; each one winds it on as it is drawn. */
+const burning = { value: 0 };
+
+/**
+ * Fire held by a figure (Plan 165). The shape stays as it was modelled: a sculpted flame that
+ * sways reads as rubber. What moves is its colour: bands of heat climb through it, from the
+ * deep colour at the edges of a wave to a pale heart, so it burns without changing outline.
+ * The colours come from the material's own, so a blue fire stays blue.
+ */
+function burn(std: THREE.MeshStandardMaterial): void {
+  std.roughness = 1;
+  std.metalness = 0;
+  std.onBeforeRender = () => {
+    burning.value = (performance.now() / 1000) % 600;
+  };
+  patch(std, "burn", (shader) => {
+    shader.uniforms.uBurn = burning;
+    shader.vertexShader = shader.vertexShader.replace("void main() {", "varying vec3 vBurnW;\nvoid main() {").replace(
+      "#include <project_vertex>",
+      /* glsl */ `#include <project_vertex>
+      vBurnW = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
+    );
+    shader.fragmentShader = shader.fragmentShader.replace("void main() {", "uniform float uBurn;\nvarying vec3 vBurnW;\nvoid main() {").replace(
+      "#include <emissivemap_fragment>",
+      /* glsl */ `#include <emissivemap_fragment>
+      {
+        vec3 q = vBurnW * 46.0;
+        // Heat climbs: the waves run up the flame, bent sideways by two slower ones so no band is straight.
+        float rise = q.y - uBurn * 6.5;
+        float w = sin(rise + 1.6 * sin(q.x * 0.8 + uBurn * 1.9) + 1.3 * sin(q.z * 0.7 - uBurn * 1.4));
+        w += 0.55 * sin(rise * 2.3 + q.x * 1.1 - q.z * 0.9 + uBurn * 2.7);
+        // Hottest where you look into the fire, deepest at its turning edge: a body of flame, not a painted skin.
+        float edge = 1.0 - abs(dot(normalize(vViewPosition), normal));
+        float heat = clamp(0.56 + 0.34 * w - 0.42 * edge * edge, 0.0, 1.0);
+        vec3 base = diffuseColor.rgb;
+        vec3 ember = base * vec3(0.95, 0.42, 0.22);
+        vec3 heart = mix(base, vec3(1.0, 0.93, 0.62), 0.7);
+        vec3 fire = heat < 0.5 ? mix(ember, base, heat * 2.0) : mix(base, heart, heat * 2.0 - 1.0);
+        float glow = max(0.5, max(totalEmissiveRadiance.r, max(totalEmissiveRadiance.g, totalEmissiveRadiance.b)));
+        diffuseColor.rgb = fire * 0.5;
+        totalEmissiveRadiance = fire * glow * (0.55 + 0.9 * heat);
+      }`,
+    );
+  });
+}
+
 /** Colour maps that are skin whatever the primitive is called. */
 const SKIN_TEX = /_head_|_face_|_body_|_arms_|_legs_|_torso_|_nails_|_ears_/i;
 const EYE = /\beyes?\b|iris|sclera|pupil/i;
@@ -593,6 +642,10 @@ function dressMaterial(m: THREE.Material): void {
   const std = m as THREE.MeshStandardMaterial;
   if (!std.isMeshStandardMaterial || std.userData.dressed) return;
   std.userData.dressed = true;
+  if (FLAME.test(m.name || "")) {
+    burn(std);
+    return;
+  }
   // The colour map's name is the honest label: a Daz FBX export can call the whole face
   // "Mouth Cavity" or a leg "Fingernails", but the texture is still *_Head_D_1001.
   const tex = std.map?.name || "";

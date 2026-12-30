@@ -5,7 +5,7 @@ import { type Npc, npcsApi } from "../../api/npcs";
 import { sessionsApi } from "../../api/sessions";
 import { tableApi } from "../../api/table";
 import type { BattleMap, LampGlow, MapDress, PlayerCharacter, TableStateRead, TableToken } from "../../api/types";
-import { floorsOf, tokensOnFloor } from "../../lib/floors";
+import { floorsOf, partyTogether, tokensOnFloor } from "../../lib/floors";
 import { isHeld, rowsWithTokens, tokensDrawn, trayFor } from "../../lib/staging";
 import type { ScenePreset } from "../board/scenePresets";
 
@@ -418,6 +418,14 @@ export function useTableController(sessionId: string, campaignId: string, party:
       syncSiblings();
     });
   }
+  /** The party goes to another floor: the table follows and they stand at that floor's landing. */
+  function takePartyTo(mapId: string) {
+    setPeekId(null);
+    applyLocal({ active_map_id: mapId });
+    void tableApi.partyToFloor(sessionId, mapId).then(takeFresh);
+  }
+  /** Whether the characters all stand on the floor the table is on, so one tap can take them along. */
+  const together = partyTogether(state?.tokens ?? [], floors, liveMap?.id ?? null);
   /**
    * Plan 148 — a saved scene in one write: its light, weather and title, and
    * its map when it names another one. A scene never opens a hidden floor.
@@ -497,6 +505,8 @@ export function useTableController(sessionId: string, campaignId: string, party:
     peeking,
     peek: setPeekId,
     goToFloor,
+    takePartyTo,
+    together,
     revealFloor,
     sendToFloor,
     applyScene,
