@@ -59,3 +59,15 @@ export function floorElsewhere(token: TableToken, floors: BattleMap[], viewedId:
   if (!token.floor || token.floor === viewedId) return null;
   return floors.find((f) => f.id === token.floor) ?? null;
 }
+
+/**
+ * Whether the party stands together on the floor the table is on: every character's token on this
+ * board is there, and there is at least one. A party that stands together goes to a floor together;
+ * a split one is left where each stands.
+ */
+export function partyTogether(tokens: TableToken[], floors: BattleMap[], liveId: string | null): boolean {
+  if (!liveId) return false;
+  const others = new Set(floors.filter((f) => f.id !== liveId).map((f) => f.id));
+  const pcs = tokens.filter((t) => t.kind === "pc" && !t.stage);
+  return pcs.length > 0 && pcs.every((t) => !t.floor || !others.has(t.floor));
+}

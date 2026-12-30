@@ -399,6 +399,7 @@ export default function LiveBoardPane({ sessionId, campaignId, party }: Props) {
                   onClick={() => {
                     if (live) t.peek(null);
                     else if (f.floor_hidden) t.peek(f.id);
+                    else if (t.together) t.takePartyTo(f.id);
                     else t.goToFloor(f.id);
                   }}
                   title={
@@ -408,7 +409,9 @@ export default function LiveBoardPane({ sessionId, campaignId, party }: Props) {
                         ? "The players are on this floor"
                         : f.floor_hidden
                           ? "Hidden from the players. Open it for yourself; the table stays where it is. Drop a token here to send it"
-                          : "Take the table to this floor; the players' screens follow. Drop a token here to send only that token"
+                          : t.together
+                            ? "Take the party to this floor: they stand where it is entered, and the players' screens follow. Drop a token here to send only that token"
+                            : "The party is split: this takes the table to this floor and moves nobody. Drop a token here to send that token"
                   }
                 >
                   {f.floor_hidden ? <EyeOff {...ICO} /> : <Layers {...ICO} />}
@@ -502,9 +505,19 @@ export default function LiveBoardPane({ sessionId, campaignId, party }: Props) {
                 <Eye {...ICO} /> Reveal this floor
               </button>
             ) : (
-              <button className="btn" style={btn} onClick={() => t.goToFloor(viewed.id)} title="The players' screens follow">
-                <ArrowDown {...ICO} /> Take the table here
-              </button>
+              <>
+                <button
+                  className="btn"
+                  style={btn}
+                  onClick={() => t.takePartyTo(viewed.id)}
+                  title="The party stands where this floor is entered, and the players' screens follow"
+                >
+                  <ArrowDown {...ICO} /> Take the party here
+                </button>
+                <button className="btn btn-ghost" style={btn} onClick={() => t.goToFloor(viewed.id)} title="The players' screens follow; nobody is moved">
+                  Show this floor only
+                </button>
+              </>
             )}
             <button className="btn btn-ghost" style={btn} onClick={() => t.peek(null)}>
               Back to {floorLabel(t.liveMap)}

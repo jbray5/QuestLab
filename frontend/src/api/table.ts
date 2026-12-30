@@ -56,6 +56,9 @@ export const tableApi = {
   /** Plan 153 — drop a token from the DM's tray onto the map (image pixels). */
   placeFromTray: (sessionId: string, id: string, x: number, y: number) =>
     api.post<TableStateRead>(`/sessions/${sessionId}/table/place`, { id, x, y }),
+  /** The DM takes the party to another floor of the board on the table: they stand at its landing. */
+  partyToFloor: (sessionId: string, floorId: string) =>
+    api.post<TableStateRead>(`/sessions/${sessionId}/table/floor`, { floor_id: floorId }),
   updateState: (sessionId: string, data: TableStateUpdate) =>
     api.patch<TableStateRead>(`/sessions/${sessionId}/table`, data),
   /** Plan 149 — the shared screen moves whoever's turn it is (image pixels). */

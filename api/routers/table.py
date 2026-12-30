@@ -128,6 +128,31 @@ def show_waiting_tokens(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
 
 
+@router.post("/sessions/{session_id}/table/floor", response_model=TableStateRead)
+def take_party_to_floor(
+    session_id: uuid.UUID, body: FloorChange, db: DB, user: CurrentUser
+) -> TableStateRead:
+    """The DM takes the party to another floor of the board that is showing.
+
+    Args:
+        session_id: UUID of the session.
+        body: The floor to go to.
+        db: Database session.
+        user: Authenticated DM email.
+
+    Returns:
+        The refreshed TableStateRead.
+    """
+    try:
+        return table_service.take_party_to_floor(db, session_id, user, body.floor_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
+
+
 @router.post("/sessions/{session_id}/table/place", response_model=TableStateRead)
 def place_tray_token(
     session_id: uuid.UUID, body: TokenPlaced, db: DB, user: CurrentUser
